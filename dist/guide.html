@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111a1e">
+  <meta name="description" content="D100 探索者の出目帳の使い方。6版・7版の出目の記録、いあきゃらとココフォリアからの取り込み、バックアップの手順。">
+  <title>使い方・判定ルール | D100 — 探索者の出目帳</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./guide.css">
+</head>
+<body class="guide" id="top">
+  <a class="guide-skip" href="#guide-content">本文へ</a>
+  <header class="guide-bar">
+    <div class="guide-wrap guide-bar-inner">
+      <a class="guide-brand" href="./"><img src="./icon.svg" alt="" width="36" height="36"><span>D100 <small>探索者の出目帳</small></span></a>
+      <a class="guide-open" href="./">出目帳を開く <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <div class="guide-wrap">
+    <div class="guide-intro">
+      <h1>使い方・判定ルール</h1>
+      <p>クトゥルフ神話TRPGの6版・7版の出目を、シナリオと探索者ごとに記録できます。</p>
+    </div>
+
+    <div class="guide-layout">
+      <nav class="guide-toc" aria-labelledby="guide-toc-title">
+        <h2 id="guide-toc-title">目次</h2>
+        <ul>
+          <li><a href="#start">シナリオと探索者の登録</a></li>
+          <li><a href="#record">ロールの記録と集計</a></li>
+          <li><a href="#rules">6版・7版の判定ルール</a></li>
+          <li><a href="#ccfolia">ココフォリアのログ取り込み</a></li>
+          <li><a href="#transfer">CSV・バックアップ・移行</a></li>
+          <li><a href="#ipad">iPadのホーム画面に追加</a></li>
+        </ul>
+      </nav>
+
+      <main id="guide-content" class="guide-sections" tabindex="-1">
+        <section id="start" aria-labelledby="start-title">
+          <h2 id="start-title">シナリオと探索者の登録</h2>
+          <ol>
+            <li><strong>「シナリオを追加」</strong>で、名前とセッション日を入力します。メニューからシナリオを切り替えられます。</li>
+            <li><strong>「探索者を追加」</strong>で、使用する版を選び、能力値と技能値を入力します。6版の能力値はシートにある元の値、7版は百分率で入力します。</li>
+            <li>いあきゃらのシートを使う場合は、<strong>「いあきゃらから取り込む」</strong>に公開設定の閲覧用URLを貼り付けます。読み取った版、能力値、技能値、現在SAN、7版の幸運を確認して登録します。</li>
+          </ol>
+          <p>別シナリオでも同じ探索者を使うときは、探索者画面のコピー機能で能力値・技能値を引き継げます。</p>
+        </section>
+
+        <section id="record" aria-labelledby="record-title">
+          <h2 id="record-title">ロールの記録と集計</h2>
+          <ol>
+            <li>ダッシュボードで探索者を選び、「判定」で技能や能力値を選択します。名前の一部を1文字入力するだけでも候補が表示されます。</li>
+            <li>必要に応じて6版のCC・CCBと能力値の倍率、または7版の必要難易度を選びます。</li>
+            <li>実際に出た値を入力するか、アプリで1D100を振ります。外部でボーナス・ペナルティダイスを振った場合は、採用された出目を入力します。判定結果を確認し、<strong>「出目を記録」</strong>を押します。</li>
+          </ol>
+          <h3>能力値・幸運・SANが変わったとき</h3>
+          <p>探索者を選ぶと「能力値を編集」「幸運を編集」（7版）「SANを編集」が使えます。技能値は探索者の編集画面で変更します。幸運を消費したり、SANが減少・回復したりしたら、次の判定の前に現在値を入力します。履歴には判定時の目標値が残ります。</p>
+          <h3>実測と理論値の見方</h3>
+          <p>実測は、選択中のシナリオと探索者に記録された出目の比率です。「全員」を選ぶと、そのシナリオの全員で集計します。理論値は、選択中の判定を補正なしの1D100で振った場合の確率です。ロール履歴では判定結果や技能、プッシュで絞り込み、各記録を編集できます。</p>
+        </section>
+
+        <section id="rules" aria-labelledby="rules-title">
+          <h2 id="rules-title">6版・7版の判定ルール</h2>
+          <h3>7版の技能・能力値</h3>
+          <p>技能値が60のとき、通常は60以下、ハードが必要なら30以下、イクストリームが必要なら12以下で成功します。1/2と1/5の小数点以下は切り捨てます。各ロールは結果を1つ集計します。</p>
+          <dl class="guide-definitions">
+            <div><dt>決定的成功</dt><dd>01。</dd></div>
+            <div><dt>イクストリーム成功</dt><dd>技能値・能力値の1/5以下。</dd></div>
+            <div><dt>ハード成功</dt><dd>技能値・能力値の1/2以下。上位の成功を除きます。</dd></div>
+            <div><dt>通常成功</dt><dd>技能値・能力値以下。上位の成功を除きます。</dd></div>
+            <div><dt>失敗</dt><dd>必要難易度の目標値を超える出目。致命的失敗を除きます。</dd></div>
+            <div><dt>致命的失敗</dt><dd>100。必要難易度の目標値が50未満の場合は96〜100。</dd></div>
+          </dl>
+          <p>キーパーが再挑戦を認めたら、失敗の履歴の <strong>「プッシュ」</strong> から再挑戦を記録できます。初回と再挑戦をそれぞれ集計し、この出目帳ではプッシュの失敗をすべて致命的失敗として扱います。戦闘、正気度、幸運、対抗ロールなどはプッシュの対象外です。該当する判定には「プッシュ対象外」も選べます。</p>
+          <h3>6版のCC・CCB</h3>
+          <p>CCでは01が決定的成功、100が致命的失敗です。CCBでは成功した01〜05が決定的成功、失敗した96〜100が致命的失敗です。どちらも目標値の1/5以下の成功をスペシャル成功として数えます。能力値ロールでは×1〜×5を選べます。</p>
+          <h3>アイデア・知識・幸運・正気度</h3>
+          <p>〈アイデア〉と〈知識〉は6版ではINT×5・EDU×5、7版ではINT・EDUが目標値です。〈幸運〉は6版ではPOW×5、7版では現在の幸運を使います。〈正気度〉は現在SANと比較し、7版ではファンブルも記録します。</p>
+          <p class="guide-links"><a href="https://www.chaosium.com/cthulhu-quickstart/">Chaosium公式の7版クイックスタート</a> <a href="https://github.com/bcdice/BCDice/blob/master/lib/bcdice/game_system/Cthulhu.rb">BCDiceの6版CC・CCB</a></p>
+        </section>
+
+        <section id="ccfolia" aria-labelledby="ccfolia-title">
+          <h2 id="ccfolia-title">ココフォリアのログ取り込み</h2>
+          <ol>
+            <li>ココフォリアでチャットログを出力します。出目帳はHTML・JSON・ZIPに対応しています。</li>
+            <li>出目帳の <strong>「データの管理」→「ココフォリアのログを読み込む」</strong> を開き、ログファイル、シナリオ名、対象のいあきゃら閲覧用URL、取り込むタブを指定します。日時のないログにはセッション日を指定します。</li>
+            <li>「内容を確認」を押し、探索者に対応するログの発言者を選びます。追加件数・重複件数とプレビューを確認し、「ロールを追加」を押します。</li>
+          </ol>
+          <p>指定したタブ・発言者の1D100を取り込みます。ログにある判定時の目標値と採用出目を使います。目標値が省略されていて技能名が一致する場合は、シートの現在値を使います。</p>
+          <p class="guide-links"><a href="https://docs.ccfolia.com/pl-tutorial/room-chat/chat-menu">ココフォリア公式のログ出力手順</a></p>
+        </section>
+
+        <section id="transfer" aria-labelledby="transfer-title">
+          <h2 id="transfer-title">CSV・バックアップ・移行</h2>
+          <dl class="guide-definitions guide-file-types">
+            <div><dt>CSVで履歴を持ち出す</dt><dd>「ロール履歴」で絞り込んで「CSV」を押します。「データの管理」→「ロール履歴CSVを読み込む」で、書き出した履歴を追加できます。</dd></div>
+            <div><dt>JSONで全データを移す</dt><dd>「データの管理」→「バックアップを書き出す」で、全シナリオ・探索者・記録を保存します。「バックアップを読み込む」で復元すると、そのブラウザにある出目帳のデータを置き換えます。</dd></div>
+          </dl>
+          <p class="guide-note">記録は端末・ブラウザ・サイトごとに保存されます。以前のURLや別端末から移る場合は、元の出目帳でJSONを書き出し、新しい出目帳で読み込んでください。新しい出目帳にも記録がある場合は、そのJSONも先に保管してください。</p>
+        </section>
+
+        <section id="ipad" aria-labelledby="ipad-title">
+          <h2 id="ipad-title">iPadのホーム画面に追加</h2>
+          <p>Safariで<strong>出目帳</strong>を開き、共有メニューから「ホーム画面に追加」を選びます。「ウェブアプリとして開く」が表示されたらオンにして追加します。</p>
+          <p>一度オンラインで開いた後は、アプリ本体と説明書をオフラインでも開けます。いあきゃら閲覧用URLの取り込みにはインターネット接続が必要です。Safariとホーム画面版で別々に記録される場合は、JSONバックアップを使って移行できます。</p>
+          <p class="guide-links"><a href="https://support.apple.com/ja-jp/guide/ipad/ipad8f1f7a29/ipados">Apple公式のホーム画面への追加手順</a></p>
+        </section>
+      </main>
+    </div>
+    <footer class="guide-footer"><span>D100 · 非公式ファンツール</span><a href="#top">ページの先頭へ ↑</a></footer>
+  </div>
+</body>
+</html>

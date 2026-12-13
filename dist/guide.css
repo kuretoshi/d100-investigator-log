@@ -1,0 +1,166 @@
+.guide {
+  background: radial-gradient(ellipse at 40% 0, #1d302b 0, var(--bg) 38rem);
+}
+
+.guide-wrap {
+  width: min(100% - 3rem, 69rem);
+  margin-inline: auto;
+}
+
+.guide-bar {
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--line);
+}
+
+.guide-bar-inner, .guide-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.guide-bar-inner {
+  min-height: 4.5rem;
+}
+
+.guide-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+  color: #ecdebb;
+  font: 1.45rem Georgia, serif;
+  letter-spacing: .07em;
+  text-decoration: none;
+}
+
+.guide-brand small {
+  display: block;
+  margin-top: .2rem;
+  color: var(--muted);
+  font: .65rem var(--sans);
+  letter-spacing: .025em;
+}
+
+.guide-open {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 2.75rem;
+  padding: .5rem .95rem;
+  border-radius: .35rem;
+  background: var(--green);
+  color: var(--sidebar);
+  font-size: .85rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.guide-open:hover { background: #c8ddce; }
+
+.guide-intro {
+  padding: clamp(2.75rem, 7vw, 5.5rem) 0 2.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.guide-intro h1 {
+  color: #f1e8d1;
+  font-family: var(--serif);
+  font-size: clamp(1.8rem, 4.2vw, 3rem);
+  line-height: 1.3;
+}
+
+.guide-intro p {
+  margin-top: 1rem;
+  color: #afbfbe;
+}
+
+.guide-layout {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(2rem, 6vw, 5.5rem);
+  padding-top: 2.25rem;
+}
+
+.guide-toc {
+  position: sticky;
+  top: 1.5rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--panel);
+}
+
+.guide-toc h2 { color: var(--gold); font-size: .83rem; }
+.guide-toc ul { list-style: none; margin: .6rem 0 0; padding: 0; }
+.guide-toc a {
+  display: block;
+  padding: .48rem .2rem;
+  font-size: .83rem;
+  text-decoration: none;
+}
+
+.guide-toc a:hover { text-decoration: underline; text-underline-offset: .22em; }
+.guide-sections { line-height: 1.85; }
+.guide-sections section { padding: 0 0 2.5rem; scroll-margin-top: 1.5rem; }
+.guide-sections section + section { padding-top: 2.15rem; border-top: 1px solid var(--line); }
+.guide-sections h2 { color: #f1e8d1; font-family: var(--serif); font-size: clamp(1.22rem, 3vw, 1.55rem); }
+.guide-sections h3 { margin-top: 1.5rem; color: var(--green); }
+.guide-sections p { margin-top: .65rem; }
+.guide-sections ol { padding-left: 1.65rem; margin: .95rem 0; }
+.guide-sections li { padding-left: .3rem; margin-bottom: .65rem; }
+.guide-sections li::marker { color: var(--gold); }
+.guide-sections strong { font-weight: 700; }
+
+.guide-definitions {
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--panel);
+  margin: 1.05rem 0;
+}
+
+.guide-definitions > div {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, .36fr) minmax(0, 1fr);
+  gap: .6rem 1rem;
+  padding: .65rem .9rem;
+}
+
+.guide-definitions > div + div { border-top: 1px solid var(--line); }
+.guide-definitions dt { color: var(--gold); font-weight: 600; }
+.guide-definitions dd { margin: 0; }
+.guide-file-types > div { grid-template-columns: minmax(11rem, .4fr) minmax(0, 1fr); }
+.guide-note { padding: .85rem 1rem; border-left: 3px solid #7d9e8b; background: var(--green-dim); }
+.guide-links { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; font-size: .86rem; }
+.guide-links a, .guide-footer a { text-underline-offset: .25em; }
+
+.guide-footer {
+  padding: 1.25rem 0 1.8rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.guide-skip {
+  position: fixed;
+  z-index: 20;
+  inset: .75rem auto auto .75rem;
+  padding: .5rem .75rem;
+  background: var(--panel);
+  transform: translateY(-160%);
+}
+
+.guide-skip:focus { transform: none; }
+
+@media (max-width: 760px) {
+  .guide-layout { grid-template-columns: 1fr; gap: 2rem; padding-top: 1.5rem; }
+  .guide-toc { position: static; }
+  .guide-toc ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .5rem; }
+}
+
+@media (max-width: 500px) {
+  .guide-wrap { width: calc(100% - 2rem); }
+  .guide-toc ul { grid-template-columns: 1fr; }
+  .guide-toc a { padding-block: .55rem; }
+  .guide-definitions > div { grid-template-columns: 1fr; gap: .1rem; }
+}
