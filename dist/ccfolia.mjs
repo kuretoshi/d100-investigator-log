@@ -1,6 +1,6 @@
 import { ATTRIBUTES, canPushRoll, derivedChecks, difficultyTarget, editionOf, maxTarget, validateBackup } from './rules.mjs';
 import { openTextZip } from './zip-text.mjs';
-import { importId } from './import-data.mjs';
+import { copySheetCharacter, findSheetCharacter, importId, normalizeCharacterName as normalizeName } from './import-data.mjs';
 
 const ALL = /^(?:all|すべて|全ログ)$/i;
 const DEFAULT_TABS = new Map([['main', 'メイン'], ['info', '情報'], ['other', '雑談']]);
@@ -143,8 +143,6 @@ export function groupCCfoliaRolls(messages) {
   return speakers;
 }
 
-const normalizeName = value => value.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-
 export function matchCCfoliaSpeaker(names, sheetName) {
   const matching = names.filter(name => normalizeName(name) === normalizeName(sheetName));
   return matching.length === 1 ? matching[0] : names.length === 1 ? names[0] : '';
@@ -203,12 +201,10 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
     scenario = { id: createId(), name: scenarioName, date, note: '', characters: [] };
     next.scenarios.push(scenario);
   }
-  const matches = scenario.characters.filter(character =>
-    editionOf(character) === editionOf(sheet) && normalizeName(character.name) === normalizeName(sheet.name));
-  if (matches.length > 1) throw new Error('同名・同じ版の探索者が複数います。探索者名を確認してください。');
-  let character = matches[0];
-  if (!character) {
-    character = { ...sheet, id: createId(), skills: sheet.skills.map(skill => ({ ...skill, id: createId() })) };
+  let character = findSheetCharacter(scenario.characters, sheet);
+  const newCharacter = !character;
+  if (newCharacter) {
+    character = copySheetCharacter(sheet, createId);
     scenario.characters.push(character);
   }
   const existing = new Map(next.rolls.map(roll => [roll.id, roll]));
@@ -259,6 +255,6 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
   return {
     data: added.length ? validateBackup(next) : data,
     added: added.length, duplicates, skipped, sheetValues, missingTime, firstScenarioId: scenario.id,
-    characterId: character.id, preview: added.slice(0, 5), newCharacter: !matches.length,
+    characterId: character.id, preview: added.slice(0, 5), newCharacter,
   };
 }

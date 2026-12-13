@@ -57,6 +57,26 @@ test('同一ファイルを再取り込みしても重複せず、CSVバック�
   assert.ok(csv.data.rolls.every(roll => roll.source === 'excel'));
 });
 
+test('キャラクターシートの版と現在値で探索者を登録し、ロールにはExcelの当時の値を使う', () => {
+  const sheet = {
+    name: '月森 透', edition: '7th', occupation: '記者', sanity: 54, luck: 46,
+    attributes: { STR: 40, CON: 45, POW: 50, DEX: 55, APP: 60, SIZ: 65, INT: 70, EDU: 75 },
+    skills: [{ name: '目星', value: 43 }],
+  };
+  const entries = readMemoRows(readPastedExcel(memo));
+  const nextId = ids();
+  const result = prepareExcelImport(empty(), { ...selection, characterName: undefined }, entries, nextId, sheet);
+  const [character] = result.data.scenarios[1].characters;
+  assert.deepEqual([character.name, character.edition, character.sanity, character.luck, character.skills[0].value],
+    ['月森 透', '7th', 54, 46, 43]);
+  assert.deepEqual(result.data.rolls.slice(0, 2).map(roll => [roll.edition, roll.target]), [['7th', 85], ['7th', 80]]);
+  character.name = '月森　透';
+  character.sanity = 33;
+  const replay = prepareExcelImport(result.data, { ...selection, scenarioId: result.firstScenarioId }, entries, nextId, sheet);
+  assert.deepEqual([replay.newCharacter, replay.characterId, replay.added, replay.duplicates], [false, character.id, 0, 6]);
+  assert.equal(replay.data.scenarios[1].characters[0].sanity, 33);
+});
+
 test('ExcelのCSVから全角の目標値・出目を読み、7版の明示された必要難易度を使う', async () => {
   const file = new Blob(['\uFEFFCC,技能,ダイス,出目\r\nCC<=６５h,目星,1D100<=32,３３']);
   const workbook = await readExcelMemo(Object.assign(file, { name: 'メモ.csv' }));

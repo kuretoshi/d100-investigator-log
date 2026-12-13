@@ -118,6 +118,7 @@ function toast(message, undo, pushId) {
   $('#toast').classList.add('show'); toastTimer = setTimeout(() => { $('#toast').classList.remove('show'); undoAction = null; }, pushId ? 15000 : undo ? 10000 : 4000);
 }
 function changeScenario(next) {
+  if (view === 'summary') view = 'dashboard';
   scenarioId = next; characterId = currentScenario().characters[0]?.id ?? '*'; checkId = ''; rollDifficulty = 'regular'; page = 0; filters = { query: '', result: '', check: '', attempt: '' }; saveSelection(); render();
 }
 function normaliseSelection() {
@@ -127,13 +128,17 @@ function normaliseSelection() {
 function render() {
   normaliseSelection();
   const s = currentScenario();
-  const stat = scopedSummary();
+  const summaryView = view === 'summary';
+  const edition = summaryView
+    ? combinedEdition(data.rolls.length ? data.rolls : data.scenarios.flatMap(scenario => scenario.characters))
+    : scopeEdition();
   $('#app').innerHTML = `<div class="shell">
     <div class="mobile-overlay" data-action="close-menu"></div>
     <aside class="sidebar" aria-label="メインメニュー">
       <div class="brand"><img src="./icon.svg" alt=""><div><div class="brand-name">D100</div><small>探索者の出目帳</small></div></div>
       <nav class="nav" aria-label="画面切り替え">
         ${navButton('dashboard', 'ダッシュボード', 'dashboard')}
+        ${navButton('summary', '全体集計', 'chart')}
         ${navButton('history', 'ロール履歴', 'history', data.rolls.filter(r => r.scenarioId === scenarioId).length)}
         ${navButton('characters', '探索者', 'users', s.characters.length)}
       </nav>
@@ -147,15 +152,17 @@ function render() {
     </aside>
     <main class="main">
       <header class="topbar">
-        <div class="breadcrumb">${iconBtn('menu', 'メニューを開く', 'menu', '', false).replace('class="icon-btn ', 'class="icon-btn menu-toggle ')}<span class="mobile-brand">D100</span><span class="desktop-crumb">出目帳</span><span class="slash">/</span><strong>${esc(s.name)}</strong>
-        <select class="scenario-mobile-select" id="scenario-select" aria-label="シナリオを切り替える">${data.scenarios.map(item => `<option value="${esc(item.id)}" ${item.id === scenarioId ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select></div>
-        <div class="topbar-right"><span class="today mono">${dateLabel(today())}</span><span class="edition">CoC ${editionLabel(scopeEdition())}</span></div>
+        <div class="breadcrumb">${iconBtn('menu', 'メニューを開く', 'menu', '', false).replace('class="icon-btn ', 'class="icon-btn menu-toggle ')}<span class="mobile-brand">D100</span><span class="desktop-crumb">出目帳</span><span class="slash">/</span><strong>${summaryView ? '全体集計' : esc(s.name)}</strong>
+        ${summaryView ? '' : `<select class="scenario-mobile-select" id="scenario-select" aria-label="シナリオを切り替える">${data.scenarios.map(item => `<option value="${esc(item.id)}" ${item.id === scenarioId ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select>`}</div>
+        <div class="topbar-right"><span class="today mono">${dateLabel(today())}</span><span class="edition">CoC ${editionLabel(edition)}</span></div>
       </header>
       ${demoMode ? `<div class="demo-banner"><span>サンプルの記録を表示しています。あなたのデータは変更されません。</span>${btn('exit-demo', '自分の出目帳に戻る', '', 'small')}</div>` : ''}
       ${storageError ? `<div class="storage-warning" role="alert">${unreadable ? '保存データを読み込めませんでした。元データは「データの管理」から書き出せます。' : 'この端末に保存できていません。ページを閉じる前に「データの管理」でバックアップを書き出してください。'}</div>` : ''}
+      ${summaryView ? renderOverallSummary(edition) : `
       <section class="page-heading"><div><div class="eyebrow">INVESTIGATOR’S FIELD NOTES</div><h1>${view === 'dashboard' ? '探索の記録' : view === 'history' ? 'ロール履歴' : '探索者の手帳'}</h1><p>${view === 'dashboard' ? '偶然の一投を、物語の記録に。' : view === 'history' ? 'あの瞬間の出目を、いつでも振り返る。' : '能力と技能を登録して、次の探索へ。'}</p></div>${btn(view === 'characters' ? 'new-character' : 'new-scenario', `<span class="button-label">${view === 'characters' ? '探索者を追加' : 'シナリオを追加'}</span>`, 'plus', '')}</section>
       <section class="scenario-strip" aria-label="現在のシナリオ"><div class="scenario-emblem">${icon('book')}</div><div class="scenario-text"><h2>${esc(s.name)}</h2><div class="scenario-meta"><span>${icon('calendar')}${dateLabel(s.date)}</span><span>${icon('users')}${s.characters.length}人の探索者</span>${s.note ? `<span title="${esc(s.note)}">${esc(s.note.length > 24 ? s.note.slice(0,24) + '…' : s.note)}</span>` : ''}</div></div><span class="tag">${fmt(scopedRolls(data, s.id).length)} ROLLS</span>${iconBtn('edit-scenario', 'シナリオを編集', 'edit')}</section>
-      ${view === 'characters' ? renderCharacters() : `${characterSwitch()}${view === 'dashboard' ? renderDashboard(stat) : renderHistoryPage()}`}
+        ${view === 'characters' ? renderCharacters() : `${characterSwitch()}${view === 'dashboard' ? renderDashboard(scopedSummary()) : renderHistoryPage()}`}
+      `}
       <footer class="page-footer"><span class="footer-brand">D100 <span style="color:#627e76">/</span> RECORD THE UNKNOWN.</span><span>${demoMode ? 'サンプルデータ' : 'このブラウザに保存 · バックアップ対応'} &nbsp; · &nbsp; 非公式ファンツール</span></footer>
     </main>
   </div>`;
@@ -175,9 +182,52 @@ function characterSwitch() {
 }
 function renderDashboard(stat) {
   return `${!currentScenario().characters.length ? `<div class="first-step">${icon('spark')}<div><strong>まずは、あなたの探索者を登録しましょう。</strong><p>能力値と技能値を入れると、出目の判定を始められます。</p></div>${btn('demo', 'サンプルを見る', '', 'small')}</div>` : ''}
-  <section class="stats-grid" data-edition="${scopeEdition()}" aria-label="結果ごとの記録回数と出現率">${stat.results.map(r => `<div class="stat" style="--result-color:${r.color}"><div class="stat-label">${r.label}</div><div class="stat-value"><strong>${fmt(stat.counts[r.key])}</strong><span>回</span></div><div class="stat-rate">${pct(stat.counts[r.key], stat.total)}<small>%</small><span>出現率</span></div></div>`).join('')}</section>
+  ${renderStats(stat, scopeEdition())}
   <div class="workspace-grid">${renderRollPanel()}${renderChart(stat)}</div>
   <section class="panel history-panel"><div class="panel-head"><div class="panel-title">${icon('history')}<h2>最近のロール</h2><span class="history-count">${fmt(stat.total)}件</span></div>${btn('view-history', 'すべての履歴', '', 'ghost small')}</div>${renderTable([...currentRolls()].reverse().slice(0, 5))}</section>`;
+}
+function renderStats(stat, edition) {
+  return `<section class="stats-grid" data-edition="${edition}" aria-label="結果ごとの記録回数と出現率">${stat.results.map(result =>
+    `<div class="stat" style="--result-color:${result.color}"><div class="stat-label">${result.label}</div>
+      <div class="stat-value"><strong>${fmt(stat.counts[result.key])}</strong><span>回</span></div>
+      <div class="stat-rate">${pct(stat.counts[result.key], stat.total)}<small>%</small><span>出現率</span></div></div>`).join('')}</section>`;
+}
+function renderOverallSummary(edition) {
+  const stat = summarize(data.rolls, edition);
+  const byScenario = new Map();
+  const byCharacter = new Map();
+  for (const roll of data.rolls) {
+    if (!byScenario.has(roll.scenarioId)) byScenario.set(roll.scenarioId, []);
+    if (!byCharacter.has(roll.characterId)) byCharacter.set(roll.characterId, []);
+    byScenario.get(roll.scenarioId).push(roll);
+    byCharacter.get(roll.characterId).push(roll);
+  }
+  const scenarios = data.scenarios.map(scenario => ({
+    name: scenario.name, rolls: byScenario.get(scenario.id) ?? [],
+  }));
+  const characters = data.scenarios.flatMap(scenario => scenario.characters.map(character => ({
+    name: character.name, context: scenario.name, rolls: byCharacter.get(character.id) ?? [],
+  })));
+  return `<section class="page-heading"><div><h1>全体集計</h1>
+      <p>${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者</p></div></section>
+    ${renderStats(stat, edition)}
+    <div class="overall-chart">${renderChart(stat, true)}</div>
+    <div class="overall-breakdown">
+      ${renderSummaryTable('シナリオ別', 'シナリオ', scenarios)}
+      ${renderSummaryTable('探索者別', '探索者', characters)}
+    </div>`;
+}
+function renderSummaryTable(title, label, groups) {
+  const content = groups.length ? `<div class="table-wrap"><table aria-label="${title}">
+    <thead><tr><th scope="col">${label}</th><th scope="col">記録数</th><th scope="col">成功率</th><th scope="col">平均出目</th></tr></thead>
+    <tbody>${groups.map(group => {
+      const stat = summarize(group.rolls);
+      return `<tr><th scope="row">${esc(group.name)}${group.context ? `<div class="cell-sub">${esc(group.context)}</div>` : ''}</th>
+        <td class="mono">${fmt(stat.total)}</td><td class="mono">${stat.total ? pct(stat.successes, stat.total) + '%' : '—'}</td>
+        <td class="mono">${stat.average?.toFixed(1) ?? '—'}</td></tr>`;
+    }).join('')}</tbody></table></div>` : '<p class="overall-empty">登録された探索者がいません。</p>';
+  return `<section class="panel history-panel overall-table">
+    <div class="panel-head"><div class="panel-title"><h2>${title}</h2></div></div>${content}</section>`;
 }
 function renderRollPanel() {
   const char = currentCharacter();
@@ -337,10 +387,10 @@ function thresholdHTML(value, edition, difficulty, kind) {
   return Object.entries(DIFFICULTIES).map(([key, label]) =>
     `<div class="${key === difficulty ? 'required-threshold' : ''}">${label}<strong>${difficultyTarget(value, key)}</strong></div>`).join('');
 }
-function renderChart(stat) {
-  const check = currentCheck();
-  if (chartMode === 'theory' && !check) chartMode = 'actual';
-  const theory = chartMode === 'theory';
+function renderChart(stat, overall = false) {
+  const check = overall ? null : currentCheck();
+  if (!overall && chartMode === 'theory' && !check) chartMode = 'actual';
+  const theory = Boolean(check) && chartMode === 'theory';
   const edition = editionOf(currentCharacter());
   const target = theory ? targetFor(check, edition) : null;
   const counts = theory ? distribution(target, edition, sixMode, rollDifficulty, check.kind) : stat.counts;
@@ -353,11 +403,11 @@ function renderChart(stat) {
   let position = 0;
   const segments = results.map(r => { const start = position; position += total ? counts[r.key] / total * 100 : 0; return `${r.color} ${start}% ${position}%`; }).join(',');
   const gradient = total ? `conic-gradient(${segments})` : 'conic-gradient(#314247 0% 100%)';
-  return `<section class="panel chart-panel"><div class="panel-head"><div class="panel-title">${icon('chart')}<h2>出目の傾向</h2></div><div class="segmented" role="group" aria-label="確率の表示"><button class="${!theory ? 'active' : ''}" data-action="chart-mode" data-mode="actual" aria-pressed="${!theory}">実測</button><button class="${theory ? 'active' : ''}" data-action="chart-mode" data-mode="theory" aria-pressed="${theory}" ${!check ? 'disabled title="探索者を選ぶと理論値を表示できます"' : ''}>理論値</button></div></div>
+  return `<section class="panel chart-panel"><div class="panel-head"><div class="panel-title">${icon('chart')}<h2>出目の傾向</h2></div>${overall ? '' : `<div class="segmented" role="group" aria-label="確率の表示"><button class="${!theory ? 'active' : ''}" data-action="chart-mode" data-mode="actual" aria-pressed="${!theory}">実測</button><button class="${theory ? 'active' : ''}" data-action="chart-mode" data-mode="theory" aria-pressed="${theory}" ${!check ? 'disabled title="探索者を選ぶと理論値を表示できます"' : ''}>理論値</button></div>`}</div>
     <div class="chart-body"><div class="chart-content"><div class="donut" style="background:${gradient}" role="img" aria-label="${theory ? '理論上の' : '記録された'}成功率 ${total ? pct(successes, total) + '%' : '記録なし'}"><div class="donut-center"><small>${theory ? '理論上の成功率' : '全成功の出現率'}</small><strong>${total ? pct(successes, total) : '—'}${total ? '<span>%</span>' : ''}</strong><span class="count">${theory ? theoryTarget : `${fmt(successes)} / ${fmt(total)} ROLLS`}</span></div></div>
     <div class="legend">${results.map(r => `<div class="legend-row" style="--result-color:${r.color}"><span class="legend-key"></span><span class="name">${r.key === 'extreme' ? r.short : r.label}</span><strong>${pct(counts[r.key], total)}%</strong></div>`).join('')}</div></div>
     <div class="chart-foot"><div class="chart-metric"><small>記録したロール</small><strong>${fmt(stat.total)}<span>回</span></strong></div><div class="chart-metric"><small>平均の出目</small><strong>${stat.average === null ? '—' : stat.average.toFixed(1)}</strong></div><div class="chart-metric"><small>全成功の回数</small><strong>${fmt(stat.successes)}<span>回</span></strong></div></div>
-    <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${characterId === '*' ? 'このシナリオの全探索者' : esc(currentCharacter()?.name)}の全判定を集計。${scopeEdition() === 'mixed' ? '6版・7版を合算しています。' : ''}${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
+    <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${overall ? '全シナリオ・全探索者' : characterId === '*' ? 'このシナリオの全探索者' : esc(currentCharacter()?.name)}の全判定を集計。${stat.results === ALL_RESULTS ? '6版・7版を合算しています。' : ''}${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
 }
 function renderTable(rolls, full = false) {
   const s = currentScenario();
@@ -482,6 +532,25 @@ function skillRow(skill) {
   return `<div class="skill-edit-row" data-skill-id="${esc(skill.id)}"><input class="control skill-name" aria-label="技能名" value="${esc(skill.name)}" maxlength="80" placeholder="技能名" required><input class="control skill-value" aria-label="${esc(skill.name || '追加した技能')}の技能値" type="number" min="0" max="999" step="1" inputmode="numeric" value="${skill.value}" required>${iconBtn('remove-skill','この技能を削除','close')}</div>`;
 }
 
+async function readIacharaForModal(url) {
+  const modal = $('#modal');
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timeout = setTimeout(cancel, 15000);
+  modal.addEventListener('close', cancel, { once: true });
+  try {
+    return await fetchIacharaCharacter(url, controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError) {
+      throw new Error('いあきゃらに接続できませんでした。通信環境を確認して再試行してください。');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    modal.removeEventListener('close', cancel);
+  }
+}
+
 function openIacharaImport() {
   openModal('いあきゃらから取り込む', `<div class="field">
     <label for="iachara-url">いあきゃらの閲覧用URL</label>
@@ -493,26 +562,15 @@ function openIacharaImport() {
     const status = $('#iachara-status', form);
     const submit = $('button[type="submit"]', form);
     if (submit.disabled) return;
-    const controller = new AbortController();
-    const cancel = () => controller.abort();
-    const timeout = setTimeout(cancel, 15000);
-    modal.addEventListener('close', cancel, { once: true });
     $('#form-error').classList.remove('visible');
     submit.disabled = true;
     status.textContent = 'シートを読み込んでいます…';
     try {
-      const character = await fetchIacharaCharacter(new FormData(form).get('url'), controller.signal);
+      const character = await readIacharaForModal(new FormData(form).get('url'));
       if (modal.open && form.isConnected) characterForm(undefined, character);
     } catch (error) {
-      if (!modal.open || !form.isConnected) return;
-      if (controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError) {
-        showError(new Error('いあきゃらに接続できませんでした。通信環境を確認して再試行してください。'));
-      } else {
-        showError(error);
-      }
+      if (modal.open && form.isConnected) showError(error);
     } finally {
-      clearTimeout(timeout);
-      modal.removeEventListener('close', cancel);
       submit.disabled = false;
       status.textContent = '';
     }
@@ -816,6 +874,11 @@ function openExcelImport(previous = {}) {
       <input class="control" id="excel-scenario-name" name="scenarioName" maxlength="80" value="${esc(defaults.scenarioName)}">
     </div>
     <div class="field"><label for="excel-character">探索者</label><select id="excel-character" name="character"></select></div>
+    <div class="field" id="excel-iachara-field" hidden><label for="excel-url">いあきゃらの閲覧用URL</label>
+      <input class="control" id="excel-url" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+        placeholder="https://iachara.com/view/12345678" value="${esc(previous.url)}" disabled>
+      <p class="form-help">公開シートから探索者名・版・能力値・技能値を読み込みます。</p>
+    </div>
     <div class="input-inline" id="excel-new-character">
       <div class="field"><label for="excel-character-name">新しい探索者名</label>
         <input class="control" id="excel-character-name" name="characterName" maxlength="80" value="${esc(defaults.characterName)}">
@@ -833,22 +896,25 @@ function openExcelImport(previous = {}) {
     $('#form-error').classList.remove('visible');
     const fields = new FormData(form);
     const paste = String(fields.get('paste')).trimEnd();
-    const sheet = sheets.value;
+    const worksheet = sheets.value;
+    const url = fields.get('url')?.trim();
     const scenarioName = scenario.value ? data.scenarios.find(s => s.id === scenario.value)?.name : scenarioInput.value.trim();
-    const characterName = character.value ? data.scenarios.find(s => s.id === scenario.value)?.characters.find(c => c.id === character.value)?.name
-      : characterInput.value.trim();
+    const selectedCharacterId = usesIachara() ? '' : character.value;
     const selection = {
-      scenarioId: scenario.value, scenarioName, characterId: character.value, characterName,
-      edition: fields.get('edition'), date: fields.get('date'), origin: paste.trim() ? '貼り付け' : [file?.name, sheet],
+      scenarioId: scenario.value, scenarioName, characterId: selectedCharacterId, characterName: characterInput.value.trim(),
+      edition: fields.get('edition'), date: fields.get('date'), origin: paste.trim() ? '貼り付け' : [file?.name, worksheet],
     };
     loading = input.disabled = true;
     updateFile();
     try {
-      if (!scenarioName || !characterName) throw new Error('シナリオ名と探索者名を確認してください。');
-      const rows = paste.trim() ? readPastedExcel(paste) : await workbook.rows(sheet);
+      const rows = paste.trim() ? readPastedExcel(paste) : await workbook.rows(worksheet);
       if (!form.isConnected || !modal.open) return;
-      const plan = prepareExcelImport(data, selection, readMemoRows(rows), id);
-      openExcelReview({ workbook, file, sheet, paste, selection }, plan);
+      const entries = readMemoRows(rows);
+      if (url) status.textContent = 'いあきゃらのシートを読み込んでいます…';
+      const sheet = url ? await readIacharaForModal(url) : undefined;
+      if (!form.isConnected || !modal.open) return;
+      const plan = prepareExcelImport(data, selection, entries, id, sheet);
+      openExcelReview({ workbook, file, sheet: worksheet, paste, selection, url }, plan);
     } catch (error) {
       if (form.isConnected && modal.open) showError(error);
     } finally {
@@ -866,6 +932,7 @@ function openExcelImport(previous = {}) {
   const scenarioInput = $('#excel-scenario-name', form);
   const character = $('#excel-character', form);
   const characterInput = $('#excel-character-name', form);
+  const urlInput = $('#excel-url', form);
   const edition = $('#excel-edition', form);
   const date = $('#excel-date', form);
   const submit = $('button[type="submit"]', form);
@@ -880,22 +947,29 @@ function openExcelImport(previous = {}) {
     status.textContent = loading ? '読み込んでいます…' : usesPaste ? '貼り付けたセルを使います。'
       : workbook ? file.name : '.xlsxまたはCSVを選んでください。';
   };
+  const usesIachara = () => character.selectedOptions[0]?.hasAttribute('data-iachara') ?? false;
   const updateCharacter = () => {
-    $('#excel-new-character', form).hidden = characterInput.disabled = edition.disabled = Boolean(character.value);
-    characterInput.required = !character.value;
+    const manual = !character.value;
+    const fromSheet = usesIachara();
+    $('#excel-new-character', form).hidden = characterInput.disabled = edition.disabled = !manual;
+    $('#excel-iachara-field', form).hidden = urlInput.disabled = !fromSheet;
+    characterInput.required = manual;
+    urlInput.required = fromSheet;
   };
-  const updateScenario = preferred => {
+  const updateScenario = (preferred, fromSheet) => {
     const selected = data.scenarios.find(s => s.id === scenario.value);
     $('#excel-scenario-field', form).hidden = scenarioInput.disabled = Boolean(selected);
     scenarioInput.required = !selected;
     character.innerHTML = (selected?.characters ?? []).map(c =>
       `<option value="${esc(c.id)}">${esc(c.name)} · ${editionLabel(editionOf(c))}</option>`).join('')
-      + '<option value="">新しい探索者…</option>';
-    if ([...character.options].some(option => option.value === preferred)) character.value = preferred;
+      + '<option value="">新しい探索者…</option><option value="iachara" data-iachara>いあきゃらのURLから取り込む…</option>';
+    const options = [...character.options];
+    const index = fromSheet ? options.length - 1 : options.findIndex(option => option.value === preferred && !option.hasAttribute('data-iachara'));
+    if (index >= 0) character.selectedIndex = index;
     updateCharacter();
   };
   scenario.addEventListener('change', () => {
-    updateScenario();
+    updateScenario(undefined, usesIachara());
     date.value = data.scenarios.find(s => s.id === scenario.value)?.date || today();
   });
   character.addEventListener('change', updateCharacter);
@@ -924,19 +998,20 @@ function openExcelImport(previous = {}) {
       }
     }
   });
-  updateScenario(defaults.characterId ?? (characterId === '*' ? undefined : characterId));
+  updateScenario(defaults.characterId ?? (characterId === '*' ? undefined : characterId), Boolean(previous.url));
   updateFile(previous.sheet ?? '');
 }
 function openExcelReview(previous, imported) {
-  const { file, paste, sheet, selection } = previous;
+  const { file, paste, sheet, selection, url } = previous;
   const revision = renderedRevision;
   const skipped = imported.skipped.slice(0, 8).join('、');
   openModal('Excelメモの取り込みを確認', `
-    <p class="info-text">${esc(selection.scenarioName)} · ${esc(selection.characterName)} · ${editionLabel(imported.edition)}<br>
+    <p class="info-text">${esc(selection.scenarioName)} · ${esc(imported.characterName)} · ${editionLabel(imported.edition)}<br>
       ${esc(selection.date)} · ${paste.trim() ? '貼り付けたセル' : esc([file.name, sheet !== file.name && sheet].filter(Boolean).join(' / '))}</p>
     <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件 · 除外 ${fmt(imported.skipped.length)}件</div>
     ${skipped ? `<p class="form-help">出目・技能名・目標値を確認できなかった行 ${esc(skipped)}${imported.skipped.length > 8 ? ' ほか' : ''}</p>` : ''}
-    ${imported.added && imported.newCharacter ? '<p class="form-help">探索者を登録します。能力値・技能値はメモから分かる範囲で設定します。</p>' : ''}
+    ${imported.added && imported.newCharacter ? `<p class="form-help">${url ? 'いあきゃらのシートから探索者を登録します。'
+      : '探索者を登録します。能力値・技能値はメモから分かる範囲で設定します。'}</p>` : ''}
     ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
       `<div class="rule-row">${badge(classifyRecord(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
   `, `<button type="button" id="excel-back" class="button">条件を変更</button>
@@ -988,24 +1063,15 @@ function openCCfoliaImport(previous = {}) {
       return;
     }
     const saved = { log, file, selection, url: fields.get('url') };
-    const controller = new AbortController();
-    const cancel = () => controller.abort();
-    const timeout = setTimeout(cancel, 15000);
-    modal.addEventListener('close', cancel, { once: true });
     loading = true;
     input.disabled = submit.disabled = true;
     sheetStatus.textContent = 'シートを読み込んでいます…';
     try {
-      const sheet = await fetchIacharaCharacter(saved.url, controller.signal);
+      const sheet = await readIacharaForModal(saved.url);
       if (modal.open && form.isConnected) openCCfoliaReview(saved, sheet, speakers);
     } catch (error) {
-      if (modal.open && form.isConnected) {
-        showError(controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError
-          ? new Error('いあきゃらに接続できませんでした。通信環境を確認して再試行してください。') : error);
-      }
+      if (modal.open && form.isConnected) showError(error);
     } finally {
-      clearTimeout(timeout);
-      modal.removeEventListener('close', cancel);
       loading = false;
       input.disabled = submit.disabled = false;
       sheetStatus.textContent = '';

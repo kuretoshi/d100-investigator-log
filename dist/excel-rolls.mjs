@@ -1,6 +1,6 @@
 import { ATTRIBUTES, difficultyTarget, editionOf, maxTarget, usesFixedThreshold, validateBackup } from './rules.mjs';
 import { decodeRollCSV, inferCharacterValues, parseCells } from './roll-csv.mjs';
-import { importId } from './import-data.mjs';
+import { copySheetCharacter, findSheetCharacter, importId } from './import-data.mjs';
 import { readXlsx } from './xlsx.mjs';
 
 const MAX_ROWS = 20000;
@@ -96,7 +96,7 @@ function inferUnmodifiedValue(character, roll) {
   } else if (!/(?:\/|÷|×)\s*\d+$/.test(name) && !roll.difficulty) inferCharacterValues(character, roll);
 }
 
-export function prepareExcelImport(data, selection, entries, createId) {
+export function prepareExcelImport(data, selection, entries, createId, sheet) {
   const { scenarioId, scenarioName, characterId, characterName, date, origin } = selection;
   const next = structuredClone(data);
   let scenario = next.scenarios.find(item => item.id === scenarioId);
@@ -106,17 +106,19 @@ export function prepareExcelImport(data, selection, entries, createId) {
     scenario = { id: createId(), name: scenarioName.trim(), date, note: '', characters: [] };
     next.scenarios.push(scenario);
   }
-  let character = scenario.characters.find(char => char.id === characterId);
+  let character = sheet ? findSheetCharacter(scenario.characters, sheet)
+    : scenario.characters.find(char => char.id === characterId);
   if (characterId && !character) throw new Error('取り込み先の探索者を選び直してください。');
   const newCharacter = !character;
   if (newCharacter) {
-    if (!characterName?.trim()) throw new Error('新しい探索者名を入力してください。');
-    character = {
+    if (!sheet && !characterName?.trim()) throw new Error('新しい探索者名を入力してください。');
+    character = sheet ? copySheetCharacter(sheet, createId) : {
       id: createId(), name: characterName.trim(), occupation: '', edition: selection.edition,
       attributes: Object.fromEntries(ATTRIBUTES.map(([key]) => [key, 0])), skills: [],
     };
     scenario.characters.push(character);
   }
+  const inferValues = newCharacter && !sheet;
   const day = new Date(date + 'T00:00:00');
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(day.getTime())) throw new Error('セッション日を入力してください。');
   const existing = new Set(next.rolls.map(roll => roll.id));
@@ -135,13 +137,14 @@ export function prepareExcelImport(data, selection, entries, createId) {
     const id = importId('excel', [scenario.id, character.id, date, origin, key, count]);
     if (existing.has(id)) { duplicates++; continue; }
     Object.assign(roll, { id, scenarioId: scenario.id, characterId: character.id, at: new Date(day.getTime() + index).toISOString() });
-    if (newCharacter) inferUnmodifiedValue(character, roll);
+    if (inferValues) inferUnmodifiedValue(character, roll);
     additions.push(roll);
   }
-  if (newCharacter && !character.skills.length) character.skills.push({ id: createId(), name: '目星', value: 25 });
+  if (inferValues && !character.skills.length) character.skills.push({ id: createId(), name: '目星', value: 25 });
   if (additions.length) next.rolls = next.rolls.concat(additions).sort((a, b) => a.at.localeCompare(b.at));
   return {
     data: additions.length ? validateBackup(next) : data, added: additions.length, duplicates, skipped,
-    firstScenarioId: scenario.id, characterId: character.id, newCharacter, edition, preview: additions.slice(0, 5),
+    firstScenarioId: scenario.id, characterId: character.id, characterName: character.name, newCharacter, edition,
+    preview: additions.slice(0, 5),
   };
 }
