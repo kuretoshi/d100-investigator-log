@@ -16,6 +16,9 @@
 .roll-multiplier[hidden]{display:none}
 .field[hidden],.push-exclusion[hidden],#six-roll-controls[hidden]{display:none}
 .guide-nav-link{text-decoration:none}
+#excel-new-character[hidden]{display:none}
+.excel-paste summary{cursor:pointer;color:var(--green);font-size:.875rem}
+.excel-paste label{margin-top:10px}
 .current-values{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px;color:#b7c5c5;font-size:.875rem}
 .current-values strong{color:#e3e9e3}
 .check-picker{flex:1;min-width:0}

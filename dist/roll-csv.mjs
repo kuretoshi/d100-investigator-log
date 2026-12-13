@@ -47,7 +47,7 @@ export function decodeRollCSV(buffer) {
   }
 }
 
-function parseCells(text) {
+export function parseCells(text, separator = ',', includeEmpty = false) {
   const rows = [];
   let row = [];
   let cell = '';
@@ -60,7 +60,7 @@ function parseCells(text) {
   }
   function finishRow() {
     finishCell();
-    if (row.some(Boolean)) rows.push(row);
+    if (includeEmpty || row.some(Boolean)) rows.push(row);
     row = [];
   }
   for (let i = text.startsWith('\uFEFF') ? 1 : 0; i < text.length; i++) {
@@ -69,7 +69,7 @@ function parseCells(text) {
       if (char === '"' && text[i + 1] === '"') { cell += '"'; i++; }
       else if (char === '"') { quoted = false; closed = true; }
       else cell += char;
-    } else if (char === ',') {
+    } else if (char === separator) {
       finishCell();
     } else if (char === '\r' || char === '\n') {
       if (char === '\r' && text[i + 1] === '\n') i++;
@@ -196,7 +196,7 @@ function pushKey(roll, value = roll.value) {
   return JSON.stringify([roll.scenarioId, roll.characterId, roll.checkName, value]);
 }
 
-function inferCharacterValues(character, roll) {
+export function inferCharacterValues(character, roll) {
   if (roll.kind === 'sanity') { character.sanity = roll.target; return; }
   if (roll.kind === 'luck' && roll.edition === '7th') { character.luck = roll.target; return; }
   const baseName = roll.checkName.replace(/×[1-5]$/, '');

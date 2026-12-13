@@ -2,6 +2,7 @@ import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAUL
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupCCfoliaRolls, matchCCfoliaSpeaker, prepareCCfoliaImport, readCCfoliaFile } from './ccfolia.mjs';
+import { prepareExcelImport, readExcelMemo, readMemoRows, readPastedExcel } from './excel-rolls.mjs';
 
 const KEY = 'd100-investigator-log-v1';
 const UI_KEY = KEY + '-selection';
@@ -744,7 +745,7 @@ function confirmAction(title, body, label, action) {
   openModal(title,body,`${btn('close-modal','キャンセル')}<button type="submit" class="button danger">${esc(label)}</button>`,()=>{closeModal();action();});
 }
 function backupModal() {
-  openModal('データの管理',`<p class="info-text">${demoMode ? '現在はサンプルを表示中です。書き出しもサンプルデータになります。' : '記録はこのブラウザに保存しています。大切なセッションの記録をファイルにも残しましょう。'}</p><div class="notice">${data.scenarios.length}シナリオ · ${data.scenarios.reduce((sum,s)=>sum+s.characters.length,0)}探索者 · ${fmt(data.rolls.length)}ロール</div><div class="backup-actions"><button type="button" class="backup-action" data-action="export-json">${icon('download')}<span><strong>バックアップを書き出す</strong><small>全シナリオ・探索者・記録をJSONで保存</small></span></button><button type="button" class="backup-action" data-action="import-json">${icon('upload')}<span><strong>バックアップを読み込む</strong><small>別端末から移行。読み込み前に内容を確認できます。</small></span></button>${unreadable ? `<button type="button" class="backup-action" data-action="export-unreadable">${icon('download')}<span><strong>読み込めなかった元データを保存</strong><small>復旧用のファイルとして書き出します。</small></span></button>` : ''}<button type="button" class="backup-action" data-action="export-csv">${icon('chart')}<span><strong>表示中の履歴をCSVで書き出す</strong><small>現在のシナリオ・探索者・絞り込み条件に一致する記録</small></span></button><button type="button" class="backup-action" data-action="import-csv">${icon('upload')}<span><strong>ロール履歴CSVを読み込む</strong><small>D100で書き出したロールを追加</small></span></button><button type="button" class="backup-action" data-action="import-ccfolia">${icon('upload')}<span><strong>ココフォリアのログを読み込む</strong><small>シナリオ・探索者・タブを指定して追加</small></span></button></div><p class="form-help">ファイルはダウンロード先（iPadの「ファイル」など）から確認できます。JSONはこのアプリに再読み込みできます。</p><div class="danger-zone"><h3>データをリセット</h3><p>この出目帳の全シナリオ・探索者・ロールを削除します。</p>${btn('reset-data','すべてのデータを削除','trash','danger small')}</div>`,btn('close-modal','閉じる','','primary'));
+  openModal('データの管理',`<p class="info-text">${demoMode ? '現在はサンプルを表示中です。書き出しもサンプルデータになります。' : '記録はこのブラウザに保存しています。大切なセッションの記録をファイルにも残しましょう。'}</p><div class="notice">${data.scenarios.length}シナリオ · ${data.scenarios.reduce((sum,s)=>sum+s.characters.length,0)}探索者 · ${fmt(data.rolls.length)}ロール</div><div class="backup-actions"><button type="button" class="backup-action" data-action="export-json">${icon('download')}<span><strong>バックアップを書き出す</strong><small>全シナリオ・探索者・記録をJSONで保存</small></span></button><button type="button" class="backup-action" data-action="import-json">${icon('upload')}<span><strong>バックアップを読み込む</strong><small>別端末から移行。読み込み前に内容を確認できます。</small></span></button>${unreadable ? `<button type="button" class="backup-action" data-action="export-unreadable">${icon('download')}<span><strong>読み込めなかった元データを保存</strong><small>復旧用のファイルとして書き出します。</small></span></button>` : ''}<button type="button" class="backup-action" data-action="export-csv">${icon('chart')}<span><strong>表示中の履歴をCSVで書き出す</strong><small>現在のシナリオ・探索者・絞り込み条件に一致する記録</small></span></button><button type="button" class="backup-action" data-action="import-csv">${icon('upload')}<span><strong>ロール履歴CSVを読み込む</strong><small>D100で書き出したロールを追加</small></span></button><button type="button" class="backup-action" data-action="import-excel">${icon('upload')}<span><strong>Excelメモを読み込む</strong><small>CCB・技能・出目が並んだ表を追加</small></span></button><button type="button" class="backup-action" data-action="import-ccfolia">${icon('upload')}<span><strong>ココフォリアのログを読み込む</strong><small>シナリオ・探索者・タブを指定して追加</small></span></button></div><p class="form-help">ファイルはダウンロード先（iPadの「ファイル」など）から確認できます。JSONはこのアプリに再読み込みできます。</p><div class="danger-zone"><h3>データをリセット</h3><p>この出目帳の全シナリオ・探索者・ロールを削除します。</p>${btn('reset-data','すべてのデータを削除','trash','danger small')}</div>`,btn('close-modal','閉じる','','primary'));
 }
 function download(content, filename, type) {
   const url=URL.createObjectURL(new Blob([content],{type}));
@@ -789,6 +790,159 @@ function applyRollImport(imported, revision) {
   filters = { query: '', result: '', check: '', attempt: '' };
   saveSelection(); closeModal(); render();
   toast(`ロールを ${fmt(imported.added)}件追加しました`);
+}
+function openExcelImport(previous = {}) {
+  let workbook = previous.workbook;
+  let file = previous.file;
+  let loading = false;
+  const defaults = previous.selection ?? {};
+  openModal('Excelメモを読み込む', `
+    <div class="field"><label for="excel-file">Excelファイル</label>
+      <input class="control" id="excel-file" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" autofocus>
+      <p class="form-help" id="excel-status" role="status"></p>
+    </div>
+    <div class="field" id="excel-sheet-field" hidden><label for="excel-sheet">ワークシート</label>
+      <select id="excel-sheet"></select>
+    </div>
+    <details class="field excel-paste"><summary>Excelからセルを貼り付け</summary>
+      <label for="excel-paste">見出しと出目を含む範囲</label>
+      <textarea id="excel-paste" name="paste" rows="3" maxlength="2000000" placeholder="Excelで「技能」「出目」などの見出しを含めてコピー">${esc(previous.paste)}</textarea>
+    </details>
+    <div class="field"><label for="excel-scenario">シナリオ</label><select id="excel-scenario" name="scenario">
+      ${data.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === (defaults.scenarioId ?? scenarioId) ? ' selected' : ''}>${esc(s.name)}${s.date ? ' · ' + esc(s.date) : ''}</option>`).join('')}
+      <option value=""${defaults.scenarioId === '' ? ' selected' : ''}>新しいシナリオ…</option>
+    </select></div>
+    <div class="field" id="excel-scenario-field" hidden><label for="excel-scenario-name">新しいシナリオ名</label>
+      <input class="control" id="excel-scenario-name" name="scenarioName" maxlength="80" value="${esc(defaults.scenarioName)}">
+    </div>
+    <div class="field"><label for="excel-character">探索者</label><select id="excel-character" name="character"></select></div>
+    <div class="input-inline" id="excel-new-character">
+      <div class="field"><label for="excel-character-name">新しい探索者名</label>
+        <input class="control" id="excel-character-name" name="characterName" maxlength="80" value="${esc(defaults.characterName)}">
+      </div>
+      <div class="field"><label for="excel-edition">版</label><select id="excel-edition" name="edition">
+        <option value="6th">6版</option><option value="7th"${defaults.edition === '7th' ? ' selected' : ''}>7版</option>
+      </select></div>
+    </div>
+    <div class="field"><label for="excel-date">セッション日</label>
+      <input class="control" id="excel-date" name="date" type="date" value="${esc(defaults.date ?? (currentScenario().date || today()))}" required>
+      <p class="form-help">出目はこの日に、シートの上から順に記録します。</p>
+    </div>
+  `, formFooter('内容を確認'), async form => {
+    if (submit.disabled) return;
+    $('#form-error').classList.remove('visible');
+    const fields = new FormData(form);
+    const paste = String(fields.get('paste')).trimEnd();
+    const sheet = sheets.value;
+    const scenarioName = scenario.value ? data.scenarios.find(s => s.id === scenario.value)?.name : scenarioInput.value.trim();
+    const characterName = character.value ? data.scenarios.find(s => s.id === scenario.value)?.characters.find(c => c.id === character.value)?.name
+      : characterInput.value.trim();
+    const selection = {
+      scenarioId: scenario.value, scenarioName, characterId: character.value, characterName,
+      edition: fields.get('edition'), date: fields.get('date'), origin: paste.trim() ? '貼り付け' : [file?.name, sheet],
+    };
+    loading = input.disabled = true;
+    updateFile();
+    try {
+      if (!scenarioName || !characterName) throw new Error('シナリオ名と探索者名を確認してください。');
+      const rows = paste.trim() ? readPastedExcel(paste) : await workbook.rows(sheet);
+      if (!form.isConnected || !modal.open) return;
+      const plan = prepareExcelImport(data, selection, readMemoRows(rows), id);
+      openExcelReview({ workbook, file, sheet, paste, selection }, plan);
+    } catch (error) {
+      if (form.isConnected && modal.open) showError(error);
+    } finally {
+      loading = input.disabled = false;
+      if (form.isConnected) updateFile();
+    }
+  });
+  const modal = $('#modal');
+  const form = $('#modal-form');
+  const input = $('#excel-file', form);
+  const sheets = $('#excel-sheet', form);
+  const status = $('#excel-status', form);
+  const paste = $('#excel-paste', form);
+  const scenario = $('#excel-scenario', form);
+  const scenarioInput = $('#excel-scenario-name', form);
+  const character = $('#excel-character', form);
+  const characterInput = $('#excel-character-name', form);
+  const edition = $('#excel-edition', form);
+  const date = $('#excel-date', form);
+  const submit = $('button[type="submit"]', form);
+  const updateFile = preferred => {
+    if (preferred !== undefined) {
+      sheets.innerHTML = workbook ? workbook.names.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('') : '';
+      if (workbook?.names.includes(preferred)) sheets.value = preferred;
+    }
+    const usesPaste = Boolean(paste.value.trim());
+    $('#excel-sheet-field', form).hidden = !workbook || usesPaste;
+    submit.disabled = loading || (!workbook && !usesPaste);
+    status.textContent = loading ? '読み込んでいます…' : usesPaste ? '貼り付けたセルを使います。'
+      : workbook ? file.name : '.xlsxまたはCSVを選んでください。';
+  };
+  const updateCharacter = () => {
+    $('#excel-new-character', form).hidden = characterInput.disabled = edition.disabled = Boolean(character.value);
+    characterInput.required = !character.value;
+  };
+  const updateScenario = preferred => {
+    const selected = data.scenarios.find(s => s.id === scenario.value);
+    $('#excel-scenario-field', form).hidden = scenarioInput.disabled = Boolean(selected);
+    scenarioInput.required = !selected;
+    character.innerHTML = (selected?.characters ?? []).map(c =>
+      `<option value="${esc(c.id)}">${esc(c.name)} · ${editionLabel(editionOf(c))}</option>`).join('')
+      + '<option value="">新しい探索者…</option>';
+    if ([...character.options].some(option => option.value === preferred)) character.value = preferred;
+    updateCharacter();
+  };
+  scenario.addEventListener('change', () => {
+    updateScenario();
+    date.value = data.scenarios.find(s => s.id === scenario.value)?.date || today();
+  });
+  character.addEventListener('change', updateCharacter);
+  paste.addEventListener('input', () => updateFile());
+  if (paste.value) paste.closest('details').open = true;
+  input.addEventListener('change', async () => {
+    const selected = input.files?.[0];
+    if (!selected) return;
+    file = selected;
+    workbook = undefined;
+    loading = true;
+    updateFile('');
+    $('#form-error').classList.remove('visible');
+    try {
+      const opened = await readExcelMemo(selected);
+      if (!form.isConnected || selected !== file || !modal.open) return;
+      workbook = opened;
+      paste.value = '';
+      paste.closest('details').open = false;
+    } catch (error) {
+      if (form.isConnected && selected === file && modal.open) showError(error);
+    } finally {
+      if (form.isConnected && selected === file && modal.open) {
+        loading = false;
+        updateFile('');
+      }
+    }
+  });
+  updateScenario(defaults.characterId ?? (characterId === '*' ? undefined : characterId));
+  updateFile(previous.sheet ?? '');
+}
+function openExcelReview(previous, imported) {
+  const { file, paste, sheet, selection } = previous;
+  const revision = renderedRevision;
+  const skipped = imported.skipped.slice(0, 8).join('、');
+  openModal('Excelメモの取り込みを確認', `
+    <p class="info-text">${esc(selection.scenarioName)} · ${esc(selection.characterName)} · ${editionLabel(imported.edition)}<br>
+      ${esc(selection.date)} · ${paste.trim() ? '貼り付けたセル' : esc([file.name, sheet !== file.name && sheet].filter(Boolean).join(' / '))}</p>
+    <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件 · 除外 ${fmt(imported.skipped.length)}件</div>
+    ${skipped ? `<p class="form-help">出目・技能名・目標値を確認できなかった行 ${esc(skipped)}${imported.skipped.length > 8 ? ' ほか' : ''}</p>` : ''}
+    ${imported.added && imported.newCharacter ? '<p class="form-help">探索者を登録します。能力値・技能値はメモから分かる範囲で設定します。</p>' : ''}
+    ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
+      `<div class="rule-row">${badge(classifyRecord(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
+  `, `<button type="button" id="excel-back" class="button">条件を変更</button>
+    <button type="submit" class="button primary"${imported.added ? '' : ' disabled'}>${icon('check')}ロールを追加</button>`,
+    () => applyRollImport(imported, revision));
+  $('#excel-back').addEventListener('click', () => openExcelImport(previous));
 }
 function openCCfoliaImport(previous = {}) {
   const selected = previous.selection?.scenarioId ?? scenarioId;
@@ -1055,6 +1209,7 @@ document.addEventListener('click',event=>{
     case 'export-unreadable':download(unreadable,'D100-recovery-'+today()+'.json','application/json');toast('元データを書き出しました');break;
     case 'import-json':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}$('#backup-file').value='';$('#backup-file').click();break;
     case 'import-csv':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}$('#csv-file').value='';$('#csv-file').click();break;
+    case 'import-excel':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}openExcelImport();break;
     case 'import-ccfolia':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}openCCfoliaImport();break;
     case 'copy-character':copyCharacterModal();break;
     case 'do-copy-character':{const c=data.scenarios.flatMap(s=>s.characters).find(c=>c.id===targetId);if(c){const copy={...clone(c),id:id()};currentScenario().characters.push(copy);characterId=copy.id;save();closeModal();render();toast(`${copy.name}をコピーしました`);}break;}

@@ -33,6 +33,7 @@
           <li><a href="#record">ロールの記録と集計</a></li>
           <li><a href="#rules">6版・7版の判定ルール</a></li>
           <li><a href="#ccfolia">ココフォリアのログ取り込み</a></li>
+          <li><a href="#excel">Excelメモの取り込み</a></li>
           <li><a href="#transfer">CSV・バックアップ・移行</a></li>
           <li><a href="#ipad">iPadのホーム画面に追加</a></li>
         </ul>
@@ -91,6 +92,16 @@
           </ol>
           <p>指定したタブ・発言者の1D100を取り込みます。ログにある判定時の目標値と採用出目を使います。目標値が省略されていて技能名が一致する場合は、シートの現在値を使います。</p>
           <p class="guide-links"><a href="https://docs.ccfolia.com/pl-tutorial/room-chat/chat-menu">ココフォリア公式のログ出力手順</a></p>
+        </section>
+
+        <section id="excel" aria-labelledby="excel-title">
+          <h2 id="excel-title">Excelメモの取り込み</h2>
+          <ol>
+            <li><strong>「データの管理」→「Excelメモを読み込む」</strong>で、.xlsxまたはCSVを選びます。「Excelからセルを貼り付け」でも読み込めます。</li>
+            <li>ワークシート、シナリオ、探索者、セッション日を指定します。表には「技能」「出目」と「CCB」または「ダイス」の見出しが必要です。上にタイトル行や空行がある表も読み込めます。</li>
+            <li>「内容を確認」で、追加・重複・除外の件数と出目を確認してから保存します。記録は指定日のシート順になります。</li>
+          </ol>
+          <p>「CCB」や「ダイス」にある当時の目標値で判定します。「初期値」「判定」「成長有無」は履歴のメモに残します。新しく探索者を登録する場合、この形式のCCBメモには6版を選び、必要に応じて能力値や技能値を編集してください。</p>
         </section>
 
         <section id="transfer" aria-labelledby="transfer-title">

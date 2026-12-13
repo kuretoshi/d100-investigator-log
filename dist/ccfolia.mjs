@@ -1,5 +1,6 @@
 import { ATTRIBUTES, canPushRoll, derivedChecks, difficultyTarget, editionOf, maxTarget, validateBackup } from './rules.mjs';
-import { readCCfoliaZip } from './ccfolia-zip.mjs';
+import { openTextZip } from './zip-text.mjs';
+import { importId } from './import-data.mjs';
 
 const ALL = /^(?:all|すべて|全ログ)$/i;
 const DEFAULT_TABS = new Map([['main', 'メイン'], ['info', '情報'], ['other', '雑談']]);
@@ -75,10 +76,27 @@ function readHTML(text, name) {
   });
 }
 
+async function readCCfoliaZip(buffer) {
+  const zip = openTextZip(buffer, {
+    invalid: 'ZIPを読み取れません。ココフォリアから出力し直すか、ZIP内のHTML・JSONを選んでください。',
+    unsupported: 'このブラウザではZIPを展開できません。ZIP内のHTML・JSONを選んでください。',
+    tooLarge: 'ZIP内のログが大きすぎます。必要なタブのログを選んでください。',
+    limit: MAX_LOG_BYTES, include: name => /\.(?:html?|json)$/i.test(name),
+  });
+  const basename = path => path.split('/').at(-1);
+  const json = zip.names.filter(path => /\.json$/i.test(path));
+  const full = zip.names.filter(path => ALL.test(bracketName(basename(path)) ?? ''));
+  const files = [];
+  for (const path of json.length ? json : full.length ? full : zip.names) {
+    files.push({ name: basename(path), text: await zip.text(path) });
+  }
+  return files;
+}
+
 export async function readCCfoliaFile(file) {
   if (file.size > MAX_LOG_BYTES) throw new Error('ログが100MBを超えています。必要なタブのログを選んでください。');
   const files = /\.zip$/i.test(file.name)
-    ? await readCCfoliaZip(await file.arrayBuffer(), name => ALL.test(bracketName(name) ?? ''))
+    ? await readCCfoliaZip(await file.arrayBuffer())
     : [{ name: file.name, text: await file.text() }];
   const messages = [];
   for (const { name, text } of files) {
@@ -176,13 +194,6 @@ function rollValues(input, sheet) {
   return { roll, usedSheet: input.target === undefined && !explicitDifficulty };
 }
 
-function importId(parts) {
-  const text = JSON.stringify(parts);
-  let hash = 0xcbf29ce484222325n;
-  for (let i = 0; i < text.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n);
-  return 'ccfolia-' + hash.toString(16);
-}
-
 export function prepareCCfoliaImport(data, selection, sheet, entries, createId) {
   const { scenarioId, scenarioName, fileTitle, tab, speaker, date } = selection;
   const next = structuredClone(data);
@@ -218,7 +229,7 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
     const signature = JSON.stringify(key);
     const occurrence = (repetitions.get(signature) ?? 0) + 1;
     repetitions.set(signature, occurrence);
-    const id = importId([scenario.id, character.id, key, occurrence]);
+    const id = importId('ccfolia', [scenario.id, character.id, key, occurrence]);
     if (existing.has(id)) {
       duplicates++;
       const roll = existing.get(id);

@@ -8,7 +8,7 @@ export const RESULTS = [
 ];
 const SPECIAL = { key: 'special', label: 'スペシャル成功', color: '#abbf91', short: 'スペシャル' };
 export const ALL_RESULTS = [RESULTS[0], SPECIAL, ...RESULTS.slice(1)];
-export const ROLL_SOURCES = { manual: '手入力', digital: 'アプリ', ccfolia: 'ココフォリア' };
+export const ROLL_SOURCES = { manual: '手入力', digital: 'アプリ', ccfolia: 'ココフォリア', excel: 'Excelメモ' };
 const SIX_RESULTS = ALL_RESULTS.filter(result => !['extreme', 'hard'].includes(result.key));
 export const EDITIONS = ['6th', '7th'];
 export const SIX_MODES = ['cc', 'ccb'];
