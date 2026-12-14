@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyRecord } from '../dist/rules.mjs';
 import { exportRollCSV, prepareRollCSVImport } from '../dist/roll-csv.mjs';
-import { prepareExcelImport, readExcelMemo, readMemoRows, readPastedExcel } from '../dist/excel-rolls.mjs';
+import { prepareExcelImport, prepareVideoExcelImport, readExcelMemo, readMemoRows, readPastedExcel, readVideoRollList } from '../dist/excel-rolls.mjs';
 
 const memo = [
   'メイン',
@@ -107,4 +107,34 @@ test('Excelメモを別のシナリオに登録済みの探索者へ追加する
   assert.deepEqual(first.data.scenarios[0].characters, [character]);
   const replay = prepareExcelImport(first.data, { ...destination, scenarioId: first.firstScenarioId }, entries, nextId);
   assert.deepEqual([replay.newCharacter, replay.characterId, replay.added, replay.duplicates], [false, copy.id, 0, 6]);
+});
+
+test('動画のロール一覧をキャラクター別に取り込み、時刻と元の判定を残す', () => {
+  const rows = readPastedExcel([
+    '時計塔 ロール一覧',
+    'No.\t時刻\t区分\tキャラクター\t技能・ロール\t目標値・式\t出目\t成否・結果\t備考',
+    '1\t0.014918981481481481\t技能\t記者\t目星\t60\t4\tクリティカル\t補正なし',
+    '2\t00:27:30\tSAN\t探偵\tSANチェック\t45\t99\tファンブル\t',
+    '3\t00:28:00\tNPC\t門番\t幸運\t55\t57\t失敗\t',
+    '4\t00:29:00\t技能\t探偵\t目星／聞き耳\t45／70\t50\t片方成功\t',
+    '5\t00:30:00\tその他ダイス\t探偵\tダメージ\t1D6\t5\t―\t',
+    '6\t00:31:00\t成長\t記者\t目星\t60\t67\t成長あり\t',
+    '7\t00:32:00\tNPC\t門番\tシークレット\t不明\t非公開\t―\t',
+  ].join('\n'));
+  assert.equal(readVideoRollList(readPastedExcel(memo)), undefined);
+  const list = readVideoRollList(rows);
+  const nextId = ids();
+  const source = { ...selection, scenarioName: list.title };
+  const first = prepareVideoExcelImport(empty(), source, list.entries, nextId);
+  assert.equal(list.title, '時計塔');
+  assert.deepEqual(first.groups, ['記者', '探偵', '門番'].map(name => ({ name, added: 1, created: true })));
+  assert.deepEqual(first.skipped, [6, 7, 8, 9]);
+  assert.deepEqual(first.data.rolls.map(roll => [roll.checkName, classifyRecord(roll)]), [
+    ['目星', 'critical'], ['正気度', 'failure'], ['幸運', 'failure'],
+  ]);
+  assert.match(first.data.rolls[0].note, /動画 00:21:29.*クリティカル.*補正なし/);
+  assert.match(first.data.rolls[1].note, /動画 00:27:30.*ファンブル/);
+  const replay = prepareVideoExcelImport(first.data, { ...source, scenarioId: first.firstScenarioId }, list.entries, nextId);
+  assert.deepEqual([replay.added, replay.duplicates], [0, 3]);
+  assert.equal(replay.data.scenarios[1].characters.length, 3);
 });

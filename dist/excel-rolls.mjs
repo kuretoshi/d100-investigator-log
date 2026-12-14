@@ -1,4 +1,4 @@
-import { ATTRIBUTES, difficultyTarget, editionOf, maxTarget, usesFixedThreshold, validateBackup } from './rules.mjs';
+import { ATTRIBUTES, difficultyTarget, editionOf, maxTarget, normalizeCharacterName, usesFixedThreshold, validateBackup } from './rules.mjs';
 import { decodeRollCSV, inferCharacterValues, parseCells } from './roll-csv.mjs';
 import { copySheetCharacter, findImportCharacter, importId } from './import-data.mjs';
 import { readXlsx } from './xlsx.mjs';
@@ -59,6 +59,32 @@ export function readMemoRows(rows) {
   return entries;
 }
 
+export function readVideoRollList(rows) {
+  const columns = { time: '時刻', category: '区分', name: 'キャラクター', check: '技能・ロール',
+    target: '目標値・式', value: '出目', result: '成否・結果', memo: '備考' };
+  const required = ['name', 'check', 'target', 'value'];
+  let title;
+  let positions;
+  const entries = [];
+  for (const { number, cells } of rows) {
+    if (!positions) {
+      const labels = cells.map(normalized);
+      const candidate = Object.fromEntries(Object.entries(columns).map(([key, label]) => [key, labels.indexOf(label)]));
+      if (required.every(key => candidate[key] >= 0)) positions = candidate;
+      else if (labels.filter(Boolean).length === 1) {
+        const heading = labels.find(Boolean).match(/^(.+?)\s+ロール一覧$/);
+        if (heading) title = heading[1];
+      }
+      continue;
+    }
+    const entry = Object.fromEntries(Object.entries(positions).map(([key, index]) => [key, String(cells[index] ?? '').trim()]));
+    if (!entry.name && !entry.check && !entry.value) continue;
+    entries.push({ ...entry, number });
+    if (entries.length > MAX_ROWS) throw new Error('一度に取り込めるのは2万行までです。必要な範囲に分けてください。');
+  }
+  return positions ? { title, entries } : undefined;
+}
+
 function toRoll(entry, edition) {
   const command = readCommand(entry.command);
   const dice = readCommand(entry.dice);
@@ -86,6 +112,28 @@ function toRoll(entry, edition) {
   return roll;
 }
 
+function videoTime(text) {
+  const time = normalized(text);
+  if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(time)) return time;
+  if (!/^(?:0|0?\.\d+(?:e-\d+)?|\d+(?:\.\d+)?e-\d+)$/i.test(time)) return '';
+  const seconds = Math.round(Number(time) * 86400);
+  if (seconds < 0 || seconds >= 86400) return '';
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+}
+
+function toVideoRoll(entry, edition) {
+  if (['その他ダイス', '成長', '報酬'].includes(normalized(entry.category))) return null;
+  const target = normalized(entry.target);
+  const command = /^\d{1,4}$/.test(target) ? `CCB<=${target}` : target;
+  const roll = toRoll({ ...entry, command }, edition);
+  if (!roll) return null;
+  const time = videoTime(entry.time);
+  roll.note = [time && '動画 ' + time, entry.category, roll.checkName !== entry.check && entry.check,
+    entry.result && '元の判定 ' + entry.result, entry.memo].filter(Boolean).join(' · ').slice(0, 500);
+  return roll;
+}
+
 function inferUnmodifiedValue(character, roll) {
   const name = normalized(roll.checkName);
   const attr = name.match(/^([A-Z]{3})\s*([×*xX]\s*([1-5]))?$/);
@@ -96,8 +144,10 @@ function inferUnmodifiedValue(character, roll) {
   } else if (!/(?:\/|÷|×)\s*\d+$/.test(name) && !roll.difficulty) inferCharacterValues(character, roll);
 }
 
-export function prepareExcelImport(data, selection, entries, createId, sheet) {
-  const { scenarioId, scenarioName, characterId, characterName, date, origin } = selection;
+function excelDestination(data, selection, createId) {
+  const { scenarioId, scenarioName, date } = selection;
+  const day = new Date(date + 'T00:00:00').getTime();
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(day)) throw new Error('セッション日を入力してください。');
   const next = structuredClone(data);
   let scenario = next.scenarios.find(item => item.id === scenarioId);
   if (scenarioId && !scenario) throw new Error('取り込み先のシナリオを選び直してください。');
@@ -106,19 +156,31 @@ export function prepareExcelImport(data, selection, entries, createId, sheet) {
     scenario = { id: createId(), name: scenarioName.trim(), date, note: '', characters: [] };
     next.scenarios.push(scenario);
   }
+  return { next, scenario, day };
+}
+
+function memoCharacter(name, edition, createId) {
+  return { id: createId(), name, occupation: '', edition,
+    attributes: Object.fromEntries(ATTRIBUTES.map(([key]) => [key, 0])), skills: [] };
+}
+
+function finishExcelImport(data, next, additions) {
+  if (!additions.length) return data;
+  next.rolls = next.rolls.concat(additions).sort((a, b) => a.at.localeCompare(b.at));
+  return validateBackup(next);
+}
+
+export function prepareExcelImport(data, selection, entries, createId, sheet) {
+  const { characterId, characterName, date, origin } = selection;
+  const { next, scenario, day } = excelDestination(data, selection, createId);
   let { character, template } = findImportCharacter(next.scenarios, scenario, characterId, sheet);
   const newCharacter = !character;
   if (newCharacter) {
     if (!template && !characterName?.trim()) throw new Error('新しい探索者名を入力してください。');
-    character = template ? copySheetCharacter(template, createId) : {
-      id: createId(), name: characterName.trim(), occupation: '', edition: selection.edition,
-      attributes: Object.fromEntries(ATTRIBUTES.map(([key]) => [key, 0])), skills: [],
-    };
+    character = template ? copySheetCharacter(template, createId) : memoCharacter(characterName.trim(), selection.edition, createId);
     scenario.characters.push(character);
   }
   const inferValues = newCharacter && !template;
-  const day = new Date(date + 'T00:00:00');
-  if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(day.getTime())) throw new Error('セッション日を入力してください。');
   const existing = new Set(next.rolls.map(roll => roll.id));
   const edition = editionOf(character);
   const seen = new Map();
@@ -134,15 +196,57 @@ export function prepareExcelImport(data, selection, entries, createId, sheet) {
     seen.set(signature, count);
     const id = importId('excel', [scenario.id, character.id, date, origin, key, count]);
     if (existing.has(id)) { duplicates++; continue; }
-    Object.assign(roll, { id, scenarioId: scenario.id, characterId: character.id, at: new Date(day.getTime() + index).toISOString() });
+    Object.assign(roll, { id, scenarioId: scenario.id, characterId: character.id, at: new Date(day + index).toISOString() });
     if (inferValues) inferUnmodifiedValue(character, roll);
     additions.push(roll);
   }
   if (inferValues && !character.skills.length) character.skills.push({ id: createId(), name: '目星', value: 25 });
-  if (additions.length) next.rolls = next.rolls.concat(additions).sort((a, b) => a.at.localeCompare(b.at));
   return {
-    data: additions.length ? validateBackup(next) : data, added: additions.length, duplicates, skipped,
+    data: finishExcelImport(data, next, additions), added: additions.length, duplicates, skipped,
     firstScenarioId: scenario.id, characterId: character.id, characterName: character.name, newCharacter, edition,
     preview: additions.slice(0, 5),
   };
+}
+
+export function prepareVideoExcelImport(data, selection, entries, createId) {
+  const { edition, date, origin } = selection;
+  const { next, scenario, day } = excelDestination(data, selection, createId);
+  const existing = new Set(next.rolls.map(roll => roll.id));
+  const characters = new Map();
+  const seen = new Map();
+  const additions = [];
+  const preview = [];
+  const skipped = [];
+  let duplicates = 0;
+  for (const [index, entry] of entries.entries()) {
+    const name = entry.name.trim();
+    const roll = toVideoRoll(entry, edition);
+    if (!name || name.length > 80 || !roll) { skipped.push(entry.number); continue; }
+    const nameKey = normalizeCharacterName(name);
+    let person = characters.get(nameKey);
+    if (!person) {
+      const { character } = findImportCharacter(next.scenarios, scenario, undefined, { name, edition });
+      person = { character: character ?? memoCharacter(name, edition, createId), added: 0, created: !character };
+      if (person.created) scenario.characters.push(person.character);
+      characters.set(nameKey, person);
+    }
+    const character = person.character;
+    const key = [character.id, entry.time, roll.checkName, roll.target, roll.value, roll.kind, roll.mode, roll.difficulty, roll.note];
+    const signature = JSON.stringify(key);
+    const count = (seen.get(signature) ?? 0) + 1;
+    seen.set(signature, count);
+    const id = importId('excel-video', [scenario.id, date, origin, key, count]);
+    if (existing.has(id)) { duplicates++; continue; }
+    Object.assign(roll, { id, scenarioId: scenario.id, characterId: character.id, at: new Date(day + index).toISOString() });
+    if (person.created && !/[+＋−-]\s*\d+$|誤入力/.test(entry.check)) inferUnmodifiedValue(character, roll);
+    person.added++;
+    additions.push(roll);
+    if (preview.length < 5) preview.push({ ...roll, characterName: character.name });
+  }
+  const groups = Array.from(characters.values(), ({ character, added, created }) => {
+    if (created && !character.skills.length) character.skills.push({ id: createId(), name: '目星', value: 25 });
+    return { name: character.name, added, created };
+  });
+  return { data: finishExcelImport(data, next, additions), added: additions.length, duplicates, skipped,
+    firstScenarioId: scenario.id, edition, groups, preview };
 }

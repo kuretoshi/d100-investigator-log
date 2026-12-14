@@ -2,7 +2,7 @@ import { ATTRIBUTES, EDITIONS, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS,
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupSelectedCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
-import { prepareExcelImport, readExcelMemo, readMemoRows, readPastedExcel } from './excel-rolls.mjs';
+import { prepareExcelImport, prepareVideoExcelImport, readExcelMemo, readMemoRows, readPastedExcel, readVideoRollList } from './excel-rolls.mjs';
 
 const KEY = 'd100-investigator-log-v1';
 const UI_KEY = KEY + '-selection';
@@ -945,6 +945,7 @@ function applyRollImport(imported, revision) {
   view = 'history';
   scenarioId = imported.firstScenarioId;
   characterId = imported.characterId ?? '*';
+  if (imported.edition) scenarioEdition = imported.edition;
   checkId = '';
   rollDifficulty = 'regular';
   page = 0;
@@ -970,6 +971,8 @@ function populateImportCharacters(select, targetId, modes, preferred, fromSheet)
 function openExcelImport(previous = {}) {
   let workbook = previous.workbook;
   let file = previous.file;
+  let video = previous.video;
+  let sheetRevision = 0;
   let loading = false;
   const defaults = previous.selection ?? {};
   openModal('Excelメモを読み込む', `
@@ -991,23 +994,24 @@ function openExcelImport(previous = {}) {
     <div class="field" id="excel-scenario-field" hidden><label for="excel-scenario-name">新しいシナリオ名</label>
       <input class="control" id="excel-scenario-name" name="scenarioName" maxlength="80" value="${esc(defaults.scenarioName)}">
     </div>
-    <div class="field"><label for="excel-character">探索者</label><select id="excel-character" name="character"></select></div>
+    <div class="field" id="excel-character-field"><label for="excel-character">探索者</label><select id="excel-character" name="character"></select></div>
     <div class="field" id="excel-iachara-field" hidden><label for="excel-url">いあきゃらの閲覧用URL</label>
       <input class="control" id="excel-url" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
         placeholder="https://iachara.com/view/12345678" value="${esc(previous.url)}" disabled>
       <p class="form-help">公開シートから探索者名・版・能力値・技能値を読み込みます。</p>
     </div>
     <div class="input-inline" id="excel-new-character">
-      <div class="field"><label for="excel-character-name">新しい探索者名</label>
+      <div class="field" id="excel-manual-name"><label for="excel-character-name">新しい探索者名</label>
         <input class="control" id="excel-character-name" name="characterName" maxlength="80" value="${esc(defaults.characterName)}">
       </div>
       <div class="field"><label for="excel-edition">版</label><select id="excel-edition" name="edition">
         <option value="6th">6版</option><option value="7th"${defaults.edition === '7th' ? ' selected' : ''}>7版</option>
       </select></div>
     </div>
+    <p id="excel-video-help" class="form-help" hidden>表のキャラクター名ごとに振り分けます。6版では目標値だけの行をCCBで判定します。</p>
     <div class="field"><label for="excel-date">セッション日</label>
       <input class="control" id="excel-date" name="date" type="date" value="${esc(defaults.date ?? (currentScenario().date || today()))}" required>
-      <p class="form-help">出目はこの日に、シートの上から順に記録します。</p>
+      <p class="form-help">出目はこの日に、シートの上から順に記録します。動画の時刻は履歴のメモに残ります。</p>
     </div>
   `, formFooter('内容を確認'), async form => {
     if (submit.disabled) return;
@@ -1016,6 +1020,7 @@ function openExcelImport(previous = {}) {
     const paste = String(fields.get('paste')).trimEnd();
     const worksheet = sheets.value;
     const url = fields.get('url')?.trim();
+    const videoList = activeVideo();
     const scenarioName = scenario.value ? data.scenarios.find(s => s.id === scenario.value)?.name : scenarioInput.value.trim();
     const selectedCharacterId = usesIachara(character) ? '' : character.value;
     const selection = {
@@ -1025,14 +1030,18 @@ function openExcelImport(previous = {}) {
     loading = input.disabled = true;
     updateFile();
     try {
-      const rows = paste.trim() ? readPastedExcel(paste) : await workbook.rows(worksheet);
-      if (!form.isConnected || !modal.open) return;
-      const entries = readMemoRows(rows);
-      if (url) status.textContent = 'いあきゃらのシートを読み込んでいます…';
-      const sheet = url ? await readIacharaForModal(url) : undefined;
-      if (!form.isConnected || !modal.open) return;
-      const plan = prepareExcelImport(data, selection, entries, id, sheet);
-      openExcelReview({ workbook, file, sheet: worksheet, paste, selection, url }, plan);
+      let plan;
+      if (videoList) plan = prepareVideoExcelImport(data, selection, videoList.entries, id);
+      else {
+        const rows = paste.trim() ? readPastedExcel(paste) : await workbook.rows(worksheet);
+        if (!form.isConnected || !modal.open) return;
+        const entries = readMemoRows(rows);
+        if (url) status.textContent = 'いあきゃらのシートを読み込んでいます…';
+        const sheet = url ? await readIacharaForModal(url) : undefined;
+        if (!form.isConnected || !modal.open) return;
+        plan = prepareExcelImport(data, selection, entries, id, sheet);
+      }
+      openExcelReview({ workbook, file, video, sheet: worksheet, paste, selection, url }, plan);
     } catch (error) {
       if (form.isConnected && modal.open) showError(error);
     } finally {
@@ -1056,6 +1065,7 @@ function openExcelImport(previous = {}) {
   const date = $('#excel-date', form);
   const submit = $('button[type="submit"]', form);
   const usesWorksheet = () => Boolean(workbook && /\.xlsx$/i.test(file?.name) && !paste.value.trim());
+  const activeVideo = () => paste.value.trim() ? undefined : video;
   const updateFile = preferred => {
     if (preferred !== undefined) {
       sheets.innerHTML = workbook ? workbook.names.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('') : '';
@@ -1065,12 +1075,16 @@ function openExcelImport(previous = {}) {
     $('#excel-sheet-field', form).hidden = !usesWorksheet();
     submit.disabled = loading || (!workbook && !usesPaste) || scenario.selectedIndex === -1;
     status.textContent = loading ? '読み込んでいます…' : usesPaste ? '貼り付けたセルを使います。'
-      : workbook ? file.name : '.xlsxまたはCSVを選んでください。';
+      : workbook ? file.name + (activeVideo() ? ' · 動画のロール一覧' : '') : '.xlsxまたはCSVを選んでください。';
   };
   const updateCharacter = () => {
-    const manual = !character.value;
-    const fromSheet = Boolean(usesIachara(character));
-    $('#excel-new-character', form).hidden = characterInput.disabled = edition.disabled = !manual;
+    const fromVideo = Boolean(activeVideo());
+    const manual = !fromVideo && !character.value;
+    const fromSheet = !fromVideo && Boolean(usesIachara(character));
+    $('#excel-character-field', form).hidden = character.disabled = fromVideo;
+    $('#excel-video-help', form).hidden = !fromVideo;
+    $('#excel-new-character', form).hidden = edition.disabled = !manual && !fromVideo;
+    $('#excel-manual-name', form).hidden = characterInput.disabled = !manual;
     $('#excel-iachara-field', form).hidden = urlInput.disabled = !fromSheet;
     characterInput.required = manual;
     urlInput.required = fromSheet;
@@ -1089,9 +1103,9 @@ function openExcelImport(previous = {}) {
     updateFile();
   };
   const applyWorksheetName = () => {
-    if (!usesWorksheet()) return;
-    const name = sheets.value.trim().slice(0, 80);
-    if (!name) return;
+    const title = activeVideo()?.title;
+    const name = (title || (usesWorksheet() ? sheets.value : '')).trim().slice(0, 80);
+    if (!name) { updateCharacter(); return; }
     const matches = data.scenarios.filter(s => s.name.trim() === name);
     const chosen = matches.length === 1 ? matches[0] : matches.find(s => s.id === scenario.value);
     if (matches.length > 1 && !chosen) {
@@ -1099,7 +1113,8 @@ function openExcelImport(previous = {}) {
       scenarioStatus.textContent = '同名のシナリオが複数あります。取り込み先を選んでください。';
     } else {
       scenario.value = chosen?.id ?? '';
-      scenarioStatus.textContent = chosen ? 'ワークシート名と同名のシナリオを選びました。' : 'ワークシート名を新しいシナリオ名に入れました。';
+      const source = title ? '表のタイトル' : 'ワークシート名';
+      scenarioStatus.textContent = chosen ? `${source}と同名のシナリオを選びました。` : `${source}を新しいシナリオ名に入れました。`;
     }
     scenarioInput.value = name;
     scenarioStatus.hidden = false;
@@ -1110,15 +1125,34 @@ function openExcelImport(previous = {}) {
     updateDestination();
   });
   scenarioInput.addEventListener('input', () => { scenarioStatus.hidden = true; });
-  sheets.addEventListener('change', applyWorksheetName);
+  const inspectSheet = async () => {
+    const revision = ++sheetRevision;
+    const source = workbook;
+    const isCurrent = () => form.isConnected && modal.open && source === workbook && revision === sheetRevision;
+    video = undefined;
+    loading = true;
+    updateFile();
+    try {
+      const detected = readVideoRollList(await source.rows(sheets.value));
+      if (!isCurrent()) return;
+      video = detected;
+      applyWorksheetName();
+    } catch (error) {
+      if (isCurrent()) showError(error);
+    } finally {
+      if (isCurrent()) { loading = false; updateCharacter(); updateFile(); }
+    }
+  };
+  sheets.addEventListener('change', inspectSheet);
   character.addEventListener('change', updateCharacter);
-  paste.addEventListener('input', () => updateFile());
+  paste.addEventListener('input', () => { updateCharacter(); updateFile(); });
   if (paste.value) paste.closest('details').open = true;
   input.addEventListener('change', async () => {
     const selected = input.files?.[0];
     if (!selected) return;
     file = selected;
     workbook = undefined;
+    video = undefined;
     loading = true;
     scenarioStatus.hidden = true;
     updateFile('');
@@ -1129,13 +1163,15 @@ function openExcelImport(previous = {}) {
       workbook = opened;
       paste.value = '';
       paste.closest('details').open = false;
+      updateFile('');
+      await inspectSheet();
     } catch (error) {
       if (form.isConnected && selected === file && modal.open) showError(error);
     } finally {
-      if (form.isConnected && selected === file && modal.open) {
+      if (form.isConnected && selected === file && modal.open && !workbook) {
         loading = false;
         updateFile('');
-        applyWorksheetName();
+        updateCharacter();
       }
     }
   });
@@ -1147,14 +1183,15 @@ function openExcelReview(previous, imported) {
   const revision = renderedRevision;
   const skipped = imported.skipped.slice(0, 8).join('、');
   openModal('Excelメモの取り込みを確認', `
-    <p class="info-text">${esc(selection.scenarioName)} · ${esc(imported.characterName)} · ${editionLabel(imported.edition)}<br>
+    <p class="info-text">${esc(selection.scenarioName)}${imported.characterName ? ' · ' + esc(imported.characterName) : ''} · ${editionLabel(imported.edition)}<br>
       ${esc(selection.date)} · ${paste.trim() ? '貼り付けたセル' : esc([file.name, sheet !== file.name && sheet].filter(Boolean).join(' / '))}</p>
     <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件 · 除外 ${fmt(imported.skipped.length)}件</div>
-    ${skipped ? `<p class="form-help">出目・技能名・目標値を確認できなかった行 ${esc(skipped)}${imported.skipped.length > 8 ? ' ほか' : ''}</p>` : ''}
+    ${imported.groups?.length ? `<p class="form-help">${imported.groups.map(group => `${esc(group.name)} ${fmt(group.added)}件${group.created ? '（新規）' : ''}`).join(' · ')}</p>` : ''}
+    ${skipped ? `<p class="form-help">${imported.groups ? '通常の1D100判定として集計できない行' : '出目・技能名・目標値を確認できなかった行'} ${esc(skipped)}${imported.skipped.length > 8 ? ' ほか' : ''}</p>` : ''}
     ${imported.added && imported.newCharacter ? `<p class="form-help">${selection.characterId ? '登録済みの探索者を取り込み先のシナリオにコピーします。' : url ? 'いあきゃらのシートから探索者を登録します。'
       : '探索者を登録します。能力値・技能値はメモから分かる範囲で設定します。'}</p>` : ''}
     ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
-      `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
+      `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${roll.characterName ? esc(roll.characterName) + ' · ' : ''}${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
   `, `<button type="button" id="excel-back" class="button">条件を変更</button>
     <button type="submit" class="button primary"${imported.added ? '' : ' disabled'}>${icon('check')}ロールを追加</button>`,
     () => applyRollImport(imported, revision));
