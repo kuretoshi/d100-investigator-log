@@ -1,4 +1,4 @@
-import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, scopedRolls, validateBackup } from './rules.mjs';
+import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile } from './ccfolia.mjs';
@@ -63,6 +63,7 @@ try { selection = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') ?? {}; } catc
 let scenarioId = data.scenarios.some(s => s.id === selection.scenarioId) ? selection.scenarioId : data.scenarios[0].id;
 let characterId = selection.characterId ?? data.scenarios[0].characters[0]?.id ?? '*';
 let view = 'dashboard';
+let overallEdition;
 let chartMode = 'actual';
 let rollDifficulty = 'regular';
 let sixMode = selection.sixMode === 'ccb' ? 'ccb' : 'cc';
@@ -92,6 +93,11 @@ function targetFor(check, edition) {
   return edition === '6th' && check.kind === '能力値' ? check.value * attributeMultiplier : check.value;
 }
 function scopedSummary() { return summarize(currentRolls(), scopeEdition()); }
+function activeOverallEdition() {
+  if (overallEdition) return overallEdition;
+  if (data.rolls.length) return data.rolls.some(roll => editionOf(roll) === '7th') ? '7th' : '6th';
+  return scopeEdition() === '6th' ? '6th' : '7th';
+}
 function checks(character) {
   if (!character) return [];
 
@@ -129,9 +135,7 @@ function render() {
   normaliseSelection();
   const s = currentScenario();
   const summaryView = view === 'summary';
-  const edition = summaryView
-    ? combinedEdition(data.rolls.length ? data.rolls : data.scenarios.flatMap(scenario => scenario.characters))
-    : scopeEdition();
+  const edition = summaryView ? activeOverallEdition() : scopeEdition();
   $('#app').innerHTML = `<div class="shell">
     <div class="mobile-overlay" data-action="close-menu"></div>
     <aside class="sidebar" aria-label="メインメニュー">
@@ -193,25 +197,14 @@ function renderStats(stat, edition) {
       <div class="stat-rate">${pct(stat.counts[result.key], stat.total)}<small>%</small><span>出現率</span></div></div>`).join('')}</section>`;
 }
 function renderOverallSummary(edition) {
-  const stat = summarize(data.rolls, edition);
-  const byScenario = new Map();
-  const byCharacter = new Map();
-  for (const roll of data.rolls) {
-    if (!byScenario.has(roll.scenarioId)) byScenario.set(roll.scenarioId, []);
-    if (!byCharacter.has(roll.characterId)) byCharacter.set(roll.characterId, []);
-    byScenario.get(roll.scenarioId).push(roll);
-    byCharacter.get(roll.characterId).push(roll);
-  }
-  const scenarios = data.scenarios.map(scenario => ({
-    name: scenario.name, rolls: byScenario.get(scenario.id) ?? [],
-  }));
-  const characters = data.scenarios.flatMap(scenario => scenario.characters.map(character => ({
-    name: character.name, context: scenario.name, rolls: byCharacter.get(character.id) ?? [],
-  })));
-  return `<section class="page-heading"><div><h1>全体集計</h1>
-      <p>${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者</p></div></section>
+  const { stat, counts, scenarios, characters } = summarizeOverall(data, edition);
+  return `<section class="page-heading overall-heading"><div><h1>全体集計</h1>
+      <p>${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者</p></div>
+    <div class="segmented overall-editions" role="group" aria-label="全体集計の版">
+      ${['6th', '7th'].map(key => `<button type="button" class="${key === edition ? 'active' : ''}" data-action="overall-edition" data-edition="${key}" aria-pressed="${key === edition}">${editionLabel(key)} <span>${fmt(counts[key])}件</span></button>`).join('')}
+    </div></section>
     ${renderStats(stat, edition)}
-    <div class="overall-chart">${renderChart(stat, true)}</div>
+    <div class="overall-chart">${renderChart(stat, edition)}</div>
     <div class="overall-breakdown">
       ${renderSummaryTable('シナリオ別', 'シナリオ', scenarios)}
       ${renderSummaryTable('探索者別', '探索者', characters)}
@@ -220,12 +213,11 @@ function renderOverallSummary(edition) {
 function renderSummaryTable(title, label, groups) {
   const content = groups.length ? `<div class="table-wrap"><table aria-label="${title}">
     <thead><tr><th scope="col">${label}</th><th scope="col">記録数</th><th scope="col">成功率</th><th scope="col">平均出目</th></tr></thead>
-    <tbody>${groups.map(group => {
-      const stat = summarize(group.rolls);
-      return `<tr><th scope="row">${esc(group.name)}${group.context ? `<div class="cell-sub">${esc(group.context)}</div>` : ''}</th>
+    <tbody>${groups.map(({ name, context, stat }) =>
+      `<tr><th scope="row">${esc(name)}${context ? `<div class="cell-sub">${esc(context)}</div>` : ''}</th>
         <td class="mono">${fmt(stat.total)}</td><td class="mono">${stat.total ? pct(stat.successes, stat.total) + '%' : '—'}</td>
-        <td class="mono">${stat.average?.toFixed(1) ?? '—'}</td></tr>`;
-    }).join('')}</tbody></table></div>` : '<p class="overall-empty">登録された探索者がいません。</p>';
+        <td class="mono">${stat.average?.toFixed(1) ?? '—'}</td></tr>`
+    ).join('')}</tbody></table></div>` : `<p class="overall-empty">この版の${label}はまだ登録されていません。</p>`;
   return `<section class="panel history-panel overall-table">
     <div class="panel-head"><div class="panel-title"><h2>${title}</h2></div></div>${content}</section>`;
 }
@@ -387,7 +379,7 @@ function thresholdHTML(value, edition, difficulty, kind) {
   return Object.entries(DIFFICULTIES).map(([key, label]) =>
     `<div class="${key === difficulty ? 'required-threshold' : ''}">${label}<strong>${difficultyTarget(value, key)}</strong></div>`).join('');
 }
-function renderChart(stat, overall = false) {
+function renderChart(stat, overall) {
   const check = overall ? null : currentCheck();
   if (!overall && chartMode === 'theory' && !check) chartMode = 'actual';
   const theory = Boolean(check) && chartMode === 'theory';
@@ -407,7 +399,7 @@ function renderChart(stat, overall = false) {
     <div class="chart-body"><div class="chart-content"><div class="donut" style="background:${gradient}" role="img" aria-label="${theory ? '理論上の' : '記録された'}成功率 ${total ? pct(successes, total) + '%' : '記録なし'}"><div class="donut-center"><small>${theory ? '理論上の成功率' : '全成功の出現率'}</small><strong>${total ? pct(successes, total) : '—'}${total ? '<span>%</span>' : ''}</strong><span class="count">${theory ? theoryTarget : `${fmt(successes)} / ${fmt(total)} ROLLS`}</span></div></div>
     <div class="legend">${results.map(r => `<div class="legend-row" style="--result-color:${r.color}"><span class="legend-key"></span><span class="name">${r.key === 'extreme' ? r.short : r.label}</span><strong>${pct(counts[r.key], total)}%</strong></div>`).join('')}</div></div>
     <div class="chart-foot"><div class="chart-metric"><small>記録したロール</small><strong>${fmt(stat.total)}<span>回</span></strong></div><div class="chart-metric"><small>平均の出目</small><strong>${stat.average === null ? '—' : stat.average.toFixed(1)}</strong></div><div class="chart-metric"><small>全成功の回数</small><strong>${fmt(stat.successes)}<span>回</span></strong></div></div>
-    <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${overall ? '全シナリオ・全探索者' : characterId === '*' ? 'このシナリオの全探索者' : esc(currentCharacter()?.name)}の全判定を集計。${stat.results === ALL_RESULTS ? '6版・7版を合算しています。' : ''}${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
+    <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${overall ? editionLabel(overall) + 'の全シナリオ・全探索者' : characterId === '*' ? 'このシナリオの全探索者' : esc(currentCharacter()?.name)}の全判定を集計。${stat.results === ALL_RESULTS ? '6版・7版を合算しています。' : ''}${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
 }
 function renderTable(rolls, full = false) {
   const s = currentScenario();
@@ -1299,6 +1291,12 @@ document.addEventListener('click',event=>{
     case 'close-modal':closeModal();break;
     case 'backup':backupModal();break;
     case 'chart-mode':{chartMode=target.dataset.mode;const previous=$('.chart-panel');previous.outerHTML=renderChart(scopedSummary());break;}
+    case 'overall-edition': {
+      overallEdition = target.dataset.edition;
+      render();
+      $('[data-action="overall-edition"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    }
     case 'roll-dice':rollDice();break;
     case 'push-roll':openPushRoll(targetId);break;
     case 'edit-roll':editRoll(targetId);break;

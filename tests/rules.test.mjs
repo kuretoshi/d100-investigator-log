@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, classifyRecord, canPushRoll, currentLuck, derivedChecks, filterChecks, distribution, summarize, scopedRolls, validateBackup, ATTRIBUTES } from '../dist/rules.mjs';
+import { classify, classifyRecord, canPushRoll, currentLuck, derivedChecks, filterChecks, distribution, summarize, summarizeOverall, scopedRolls, validateBackup, ATTRIBUTES } from '../dist/rules.mjs';
+
+test('全体集計の結果とシナリオ・探索者の内訳を版ごとに分ける', () => {
+  const six = { id: 'c6', name: '6版の探索者', edition: '6th' };
+  const legacy = { id: 'c7', name: '7版の探索者' };
+  const data = {
+    scenarios: [
+      { id: 's1', name: '混在するシナリオ', characters: [six, legacy] },
+      { id: 's2', name: '別のシナリオ', characters: [{ id: 'empty', name: '記録前の探索者', edition: '6th' }] },
+    ],
+    rolls: [
+      { scenarioId: 's1', characterId: 'c6', edition: '6th', target: 60, value: 12 },
+      { scenarioId: 's1', characterId: 'c7', target: 60, value: 19 },
+      { scenarioId: 's1', characterId: 'c7', target: 60, value: 70 },
+    ],
+  };
+  const first = summarizeOverall(data, '6th');
+  assert.deepEqual(first.counts, { '6th': 1, '7th': 2 });
+  assert.equal(first.stat.total, 1);
+  assert.equal(first.stat.counts.special, 1);
+  assert.equal(first.stat.counts.hard, undefined);
+  assert.deepEqual(first.scenarios.map(group => group.stat.total), [1, 0]);
+  assert.deepEqual(first.characters.map(group => [group.name, group.stat.average]), [[six.name, 12], ['記録前の探索者', null]]);
+  const second = summarizeOverall(data, '7th');
+  assert.equal(second.stat.counts.hard, 1);
+  assert.equal(second.stat.counts.special, undefined);
+  assert.equal(second.stat.successRate, 50);
+  assert.deepEqual(second.scenarios.map(group => group.stat.total), [2]);
+  assert.deepEqual(second.characters.map(group => group.name), [legacy.name]);
+});
 
 test('技能値65の全境界を正しく判定し、成功を重複集計しない', () => {
   const boundaries = [[1,'critical'],[2,'extreme'],[13,'extreme'],[14,'hard'],[32,'hard'],[33,'regular'],[65,'regular'],[66,'failure'],[96,'failure'],[99,'failure'],[100,'fumble']];

@@ -153,6 +153,33 @@ export function summarize(rolls, edition = combinedEdition(rolls)) {
 export function scopedRolls(data, scenarioId, characterId = '*') {
   return data.rolls.filter(r => r.scenarioId === scenarioId && (characterId === '*' || r.characterId === characterId));
 }
+export function summarizeOverall(data, edition) {
+  const counts = { '6th': 0, '7th': 0 };
+  const rolls = [];
+  const byScenario = new Map();
+  const byCharacter = new Map();
+  for (const roll of data.rolls) {
+    const version = editionOf(roll);
+    counts[version]++;
+    if (version !== edition) continue;
+    rolls.push(roll);
+    if (!byScenario.has(roll.scenarioId)) byScenario.set(roll.scenarioId, []);
+    if (!byCharacter.has(roll.characterId)) byCharacter.set(roll.characterId, []);
+    byScenario.get(roll.scenarioId).push(roll);
+    byCharacter.get(roll.characterId).push(roll);
+  }
+  const scenarios = [];
+  const characters = [];
+  for (const scenario of data.scenarios) {
+    const members = scenario.characters.filter(character => editionOf(character) === edition);
+    if (!members.length) continue;
+    scenarios.push({ name: scenario.name, stat: summarize(byScenario.get(scenario.id) ?? [], edition) });
+    for (const character of members) {
+      characters.push({ name: character.name, context: scenario.name, stat: summarize(byCharacter.get(character.id) ?? [], edition) });
+    }
+  }
+  return { stat: summarize(rolls, edition), counts, scenarios, characters };
+}
 export function validateBackup(input) {
   const fail = () => { throw new Error('対応するD100バックアップではないか、データが破損しています。'); };
   if (!input || input.version !== 1 || !Array.isArray(input.scenarios) || !input.scenarios.length || !Array.isArray(input.rolls)) fail();
