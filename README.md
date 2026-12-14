@@ -57,7 +57,7 @@ http://localhost:4173 を開きます。同一LANのiPadからはPCのIPアド�
 
 現在SANを設定すると、判定欄で〈正気度〉を選んでロールを記録できます。成功・失敗の結果を保存し、減少・回復後の現在値は「SANを編集」で入力します。7版のファンブルは致命的失敗として集計します。 [Chaosiumの正気度ロール解説](https://cthulhuwiki.chaosium.com/rules/sanity.html)
 
-ボーナス・ペナルティダイスは採用した最終出目を入力します。要求難易度・対抗判定・プッシュ失敗の追加効果・幸運消費はキーパーが裁定してください。理論値は補正なしの1D100です。
+ボーナス・ペナルティダイスは採用した最終出目を入力します。要求難易度・対抗判定・プッシュ失敗の追加効果と、7版の幸運消費はキーパーが裁定してください。理論値は補正なしの1D100です。
 
 参考は [Chaosium公式 Quick-Start Rules（7版）](https://www.chaosium.com/cthulhu-quickstart/) と [BCDiceのCC／CCB（6版）](https://github.com/bcdice/BCDice/blob/master/lib/bcdice/game_system/Cthulhu.rb) です。非公式の個人用ファンツールです。
 

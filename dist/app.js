@@ -16,6 +16,7 @@ const pct = (count, total) => total ? (count / total * 100).toFixed(1) : '0.0';
 const fmt = number => new Intl.NumberFormat('ja-JP').format(number);
 const dateLabel = value => value ? value.replaceAll('-', '.') : '日付未設定';
 const editionLabel = edition => ({ '6th': '6版', '7th': '7版', mixed: '6版・7版' }[edition]);
+const luckLabel = edition => edition === '6th' ? '幸運（POW×5）' : '現在の幸運';
 const attributeMultipliers = [1, 2, 3, 4, 5];
 const difficultyOf = roll => roll?.difficulty ?? 'regular';
 const dieLabel = value => String(value).padStart(2, '0');
@@ -285,7 +286,7 @@ function renderRollPanel() {
   const edition = editionOf(char);
   const luck = currentLuck(char);
   return `<section class="panel roll-panel"><div class="panel-head"><div class="panel-title">${icon('dice')}<h2>ロールを記録</h2></div><span class="panel-kicker">${esc(char.name)} / ${editionLabel(edition)}</span></div><form id="roll-form" class="roll-body">
-    <div class="current-values"><span>幸運 <strong class="mono">${luck ?? '未設定'}</strong>${edition === '6th' ? ' <span class="tiny muted">（POW×5）</span>' : ''}</span>
+    <div class="current-values"><span>${luckLabel(edition)} <strong class="mono">${luck ?? '未設定'}</strong></span>
       <div class="inline-actions">${edition === '7th' ? btn('edit-luck', luck === undefined ? '幸運を設定' : '幸運を編集', 'edit', 'small', `data-id="${esc(char.id)}"`) : ''}
       ${btn('edit-attributes', '能力値を編集', 'edit', 'small', `data-id="${esc(char.id)}"`)}</div></div>
     <div class="current-values"><span>現在SAN <strong class="mono">${char.sanity ?? '未設定'}</strong></span>
@@ -509,8 +510,9 @@ function renderCharacters() {
   const s = currentScenario();
   const members = scenarioMembers();
   return `${data.scenarios.some(other => other.id !== s.id && other.characters.length) ? `<div class="inline-actions" style="margin-bottom:18px">${btn('copy-character','別のシナリオから探索者をコピー','copy','small')}</div>` : ''}${members.length ? `<div class="character-grid">${members.map(c => {
-    const stat = summarize(scopedRolls(data,s.id,c.id), editionOf(c));
-    return `<article class="panel character-card"><div class="character-card-head">${avatar(c.name)}<div class="info"><h3>${esc(c.name)}</h3><p class="muted tiny">${editionLabel(editionOf(c))} · ${esc(c.occupation || '職業未設定')}</p></div>${iconBtn('edit-character','探索者を編集','edit',`data-id="${esc(c.id)}"`)}</div><div class="attribute-summary">${ATTRIBUTES.map(([key]) => `<div class="attr-item"><small>${key}</small><strong>${c.attributes[key]}</strong></div>`).join('')}<div class="attr-item"><small>幸運</small><strong>${currentLuck(c) ?? '未設定'}</strong></div><div class="attr-item"><small>現在SAN</small><strong>${c.sanity ?? '未設定'}</strong></div></div><div class="skill-tags">${c.skills.slice(0,6).map(sk => `<span class="skill-tag">${esc(sk.name)} <span class="mono">${sk.value}</span></span>`).join('')}${c.skills.length > 6 ? `<span class="skill-tag">ほか ${c.skills.length-6}技能</span>` : ''}</div><div class="character-card-bottom"><span class="tiny muted">${fmt(stat.total)} rolls · 成功率 ${stat.total ? stat.successRate.toFixed(1) + '%' : '—'}</span>${btn('record-character','記録する','dice','small',`data-id="${esc(c.id)}"`)}</div></article>`;
+    const edition = editionOf(c);
+    const stat = summarize(scopedRolls(data,s.id,c.id), edition);
+    return `<article class="panel character-card"><div class="character-card-head">${avatar(c.name)}<div class="info"><h3>${esc(c.name)}</h3><p class="muted tiny">${editionLabel(edition)} · ${esc(c.occupation || '職業未設定')}</p></div>${iconBtn('edit-character','探索者を編集','edit',`data-id="${esc(c.id)}"`)}</div><div class="attribute-summary">${ATTRIBUTES.map(([key]) => `<div class="attr-item"><small>${key}</small><strong>${c.attributes[key]}</strong></div>`).join('')}<div class="attr-item"><small>${luckLabel(edition)}</small><strong>${currentLuck(c) ?? '未設定'}</strong></div><div class="attr-item"><small>現在SAN</small><strong>${c.sanity ?? '未設定'}</strong></div></div><div class="skill-tags">${c.skills.slice(0,6).map(sk => `<span class="skill-tag">${esc(sk.name)} <span class="mono">${sk.value}</span></span>`).join('')}${c.skills.length > 6 ? `<span class="skill-tag">ほか ${c.skills.length-6}技能</span>` : ''}</div><div class="character-card-bottom"><span class="tiny muted">${fmt(stat.total)} rolls · 成功率 ${stat.total ? stat.successRate.toFixed(1) + '%' : '—'}</span>${btn('record-character','記録する','dice','small',`data-id="${esc(c.id)}"`)}</div></article>`;
   }).join('')}</div>` : `<section class="panel"><div class="empty"><div class="empty-emblem">${icon('users')}</div><h3>まだ探索者がいません</h3><p>シナリオに参加する探索者を登録しましょう。能力値・技能値は、後からいつでも変更できます。</p>${btn('new-character','探索者を登録する','plus','primary')}</div></section>`}`;
 }
 function updatePreview() {
@@ -633,7 +635,7 @@ function defaultSkillRows(edition) {
   return defaults.map(([name, value]) => ({ id: id(), name, value: value ?? (name === '回避' ? 25 : 50) }));
 }
 function attributeHelp(edition) {
-  return edition === '6th' ? '6版の能力値を入力してください。例：STR 12。倍率はロールの記録時に選びます。'
+  return edition === '6th' ? '6版の能力値を入力してください。例：STR 12。能力値ロールの倍率は記録時に選べます。幸運の目標値はPOW×5で計算します。'
     : '7版の百分率で入力してください。例：STR 60。';
 }
 const pointLabels = { luck: '幸運', sanity: 'SAN' };
@@ -669,7 +671,9 @@ function editCurrentValues(characterId, field) {
   const inputs = editingPoints ? pointValueField(field, character[field], { required: true })
     : `<div class="attribute-inputs">${attributeInputFields(character.attributes)}</div>`;
   const hint = field === 'sanity' ? '減少・回復後の値を入力してください。'
-    : field === 'luck' ? '消費・回復後の値を入力してください。' : '変更した値は次のロールから使われます。';
+    : field === 'luck' ? '7版の幸運を消費・回復した場合は、変更後の値を入力してください。'
+      : edition === '6th' ? '次のロールから変更後の値を使い、幸運もPOW×5で計算します。'
+        : '変更した値は次のロールから使われます。';
   openModal(`${label}を編集`, `<p class="info-text roll-dialog-context">${esc(character.name)} · ${editionLabel(edition)}</p>
     ${inputs}<p class="form-help">${hint}</p>`, formFooter(`${label}を保存`), form => {
     const rollValue = $('#roll-value')?.value;
