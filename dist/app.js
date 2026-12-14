@@ -3,6 +3,7 @@ import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupSelectedCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
 import { prepareExcelImport, prepareVideoExcelImport, readExcelMemo, readMemoRows, readPastedExcel, readVideoRollList } from './excel-rolls.mjs';
+import { mergeBackup } from './import-data.mjs';
 
 const KEY = 'd100-investigator-log-v1';
 const UI_KEY = KEY + '-selection';
@@ -1633,17 +1634,69 @@ document.addEventListener('input',event=>{
   if(el.id==='roll-value'){rollSource='manual';updatePreview();}
   if(el.id==='history-search'){filters.query=el.value;page=0;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(view!=='history')return;const start=el.selectionStart;render();const input=$('#history-search');if(!input)return;input.focus();try{input.setSelectionRange(start,start);}catch{}},200);}
 });
-$('#backup-file').addEventListener('change',async event=>{
-  const file=event.target.files?.[0];if(!file)return;
-  try{
-    if(file.size>50*1024*1024)throw new Error('ファイルが大きすぎます。50MB以下のJSONを選んでください。');
-    const imported=validateBackup(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
-    const currentRevision=renderedRevision;
-    openModal('バックアップを読み込む',`<p class="info-text">「${esc(file.name)}」の内容を確認してください。</p><div class="notice">${imported.scenarios.length}シナリオ · ${imported.scenarios.reduce((sum,s)=>sum+s.characters.length,0)}探索者 · ${fmt(imported.rolls.length)}ロール</div><p class="info-text">現在のデータ（${data.scenarios.length}シナリオ・${data.rolls.length}ロール）を、バックアップの内容で置き換えます。</p><div class="inline-actions" style="margin-top:18px">${btn('export-json','現在のデータを先に保存','download','small')}</div>`,formFooter('この内容で置き換える'),()=>{
-      if(currentRevision!==renderedRevision)throw new Error('確認中にデータが更新されました。もう一度ファイルを選び直してください。');
-      data=imported;scenarioId=data.scenarios[0].id;characterId=currentScenario().characters[0]?.id??'*';view='dashboard';checkId = ''; rollDifficulty = 'regular';filters={query:'',result:'',check:''};save();closeModal();render();toast('バックアップを読み込みました');
-    });
-  }catch(error){openModal('読み込めませんでした',`<p class="info-text">${esc(error instanceof SyntaxError?'JSONファイルを読み取れませんでした。D100のバックアップファイルを選んでください。':error.message)}</p>`,btn('close-modal','閉じる','','primary'));}
+function openBackupReview(file, backup) {
+  let revision = renderedRevision;
+  let merge;
+  let mergeError;
+  try { merge = mergeBackup(data, backup); } catch (error) { mergeError = error.message; }
+  const canMerge = merge && merge.data !== data;
+  const counts = ({ scenarios, characters, rolls }) => `${fmt(scenarios)}シナリオ · ${fmt(characters)}探索者 · ${fmt(rolls)}ロール`;
+  const backupCounts = counts({
+    scenarios: backup.scenarios.length,
+    characters: backup.scenarios.reduce((sum, scenario) => sum + scenario.characters.length, 0),
+    rolls: backup.rolls.length,
+  });
+  const method = canMerge ? `
+    <fieldset class="field import-options">
+      <legend class="label">読み込み方法</legend>
+      <label class="import-option"><input type="radio" name="restore-mode" value="merge" checked> 現在のデータに結合する</label>
+      <label class="import-option"><input type="radio" name="restore-mode" value="replace"> バックアップの内容で置き換える</label>
+    </fieldset>
+    <p class="info-text">結合では ${counts(merge.added)} を追加します。同じIDのデータは現在の内容を優先します。</p>
+    ` : `
+    <p class="info-text">${esc(mergeError ?? 'このバックアップには新しく追加できるデータがありません。')}</p>
+    <p class="info-text">復元する場合は、現在の出目帳をバックアップの内容で置き換えます。</p>`;
+  openModal('バックアップを読み込む',`
+    <p class="info-text">「${esc(file.name)}」の内容を確認してください。</p>
+    <div class="notice">バックアップ ${backupCounts}<br>現在 ${fmt(data.scenarios.length)}シナリオ · ${fmt(data.rolls.length)}ロール</div>
+    ${method}
+    <div class="inline-actions" style="margin-top:18px">${btn('export-json', '現在のデータを先に保存', 'download', 'small')}</div>
+    `, formFooter(canMerge ? '選んだ方法で読み込む' : 'この内容で置き換える'), form => {
+    if (demoMode || revision !== renderedRevision) throw new Error('確認中にデータが更新されました。もう一度ファイルを選び直してください。');
+    const combine = canMerge && new FormData(form).get('restore-mode') === 'merge';
+    const previous = data;
+    data = combine ? merge.data : backup;
+    if (!save()) {
+      data = previous;
+      revision = renderedRevision;
+      throw new Error('端末に保存できませんでした。空き容量を確認して、もう一度お試しください。');
+    }
+    if (!combine) {
+      scenarioId = data.scenarios[0].id;
+      characterId = currentScenario().characters[0]?.id ?? '*';
+      view = 'dashboard';
+      resetScopeFilters();
+      saveSelection();
+    }
+    closeModal();
+    render();
+    toast(combine ? 'バックアップを現在のデータに結合しました' : 'バックアップを読み込みました');
+  });
+}
+$('#backup-file').addEventListener('change', async event => {
+  const input = event.target;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    if (file.size > 50 * 1024 * 1024) throw new Error('ファイルが大きすぎます。50MB以下のJSONを選んでください。');
+    const raw = await file.text();
+    if (demoMode || input.files?.[0] !== file) return;
+    openBackupReview(file, validateBackup(JSON.parse(raw.replace(/^\uFEFF/, ''))));
+  } catch (error) {
+    if (demoMode || input.files?.[0] !== file) return;
+    openModal('読み込めませんでした', `<p class="info-text">${esc(error instanceof SyntaxError ? 'JSONファイルを読み取れませんでした。D100のバックアップファイルを選んでください。' : error.message)}</p>`,
+      btn('close-modal', '閉じる', '', 'primary'));
+  }
 });
 $('#csv-file').addEventListener('change', async event => {
   const file = event.target.files?.[0];

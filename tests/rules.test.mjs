@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, classifyRecord, canPushRoll, currentLuck, derivedChecks, filterChecks, distribution, summarize, summarizeOverall, scopedRolls, validateBackup, ATTRIBUTES } from '../dist/rules.mjs';
+import { mergeBackup } from '../dist/import-data.mjs';
 
 test('全体集計の結果とシナリオ・探索者の内訳を版ごとに分ける', () => {
   const six = { id: 'c6', name: '6版の探索者', edition: '6th' };
@@ -108,6 +109,37 @@ test('バックアップを損失なく復元し、後から探索者を編集�
   const original=fixture();const restored=validateBackup(JSON.parse(JSON.stringify(original)));
   assert.deepEqual(restored,original);restored.scenarios[0].characters[0].skills[0].value=80;
   assert.equal(restored.rolls[0].target,65);assert.equal(summarize(restored.rolls).counts.extreme,1);
+});
+test('バックアップのシナリオ・探索者・ロールをIDで結合し、同じIDでは現在値を優先する', () => {
+  const current = validateBackup(fixture());
+  const backup = validateBackup(fixture());
+  const [scenario] = backup.scenarios;
+  scenario.note = '以前のメモ';
+  scenario.characters[0].skills[0].value = 35;
+  scenario.characters.push({ ...scenario.characters[0], id: 'c2', edition: '6th' });
+  backup.scenarios.push({ ...scenario, id: 's2', characters: [{ ...scenario.characters[0], id: 'c3' }] });
+  const [roll] = backup.rolls;
+  roll.value = 50;
+  backup.rolls.push(
+    { ...roll, id: 'r2', edition: '6th', characterId: 'c2' },
+    { ...roll, id: 'r3', scenarioId: 's2', characterId: 'c3' },
+    { ...roll, id: 'r4', at: '2026-12-12T00:00:00.000Z' },
+  );
+  const merged = mergeBackup(current, validateBackup(backup));
+  assert.deepEqual(merged.added, { scenarios: 1, characters: 2, rolls: 3 });
+  assert.equal(merged.data.scenarios[0].note, 'テスト');
+  assert.equal(merged.data.scenarios[0].characters[0].skills[0].value, 65);
+  assert.deepEqual(merged.data.rolls.map(r => [r.id, r.value]), [['r4', 50], ['r1', 10], ['r2', 50], ['r3', 50]]);
+  assert.deepEqual(current, validateBackup(fixture()));
+  assert.deepEqual(mergeBackup(merged.data, backup), { data: merged.data, added: { scenarios: 0, characters: 0, rolls: 0 } });
+});
+test('結合で同じ初回ロールに別々のプッシュがつく場合は保存用データを作らない', () => {
+  const initial = fixture();
+  initial.rolls[0].value = 80;
+  const current = validateBackup({ ...initial, rolls: [...initial.rolls, { ...initial.rolls[0], id: 'p1', value: 30, pushOf: 'r1' }] });
+  const backup = validateBackup({ ...initial, rolls: [...initial.rolls, { ...initial.rolls[0], id: 'p2', value: 20, pushOf: 'r1' }] });
+  assert.throws(() => mergeBackup(current, backup), /紐づけが競合/);
+  assert.deepEqual(current.rolls.map(roll => roll.id), ['r1', 'p1']);
 });
 test('破損・異なる版・孤立した記録・重複ID・不正な数値のバックアップを拒否する', () => {
   const mutations=[
