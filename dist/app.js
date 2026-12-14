@@ -77,6 +77,7 @@ let realSelection;
 let saveTimer;
 let toastTimer;
 let capturing = false;
+let screenshotScope = 'screen';
 let undoAction;
 let modalCallback;
 let rollSource = 'manual';
@@ -228,23 +229,40 @@ function renderStats(stat, edition) {
 function screenshotButtons() {
   const disabled = capturing ? 'disabled' : '';
   return `<div class="screenshot-actions" data-html2canvas-ignore>
+    <select id="screenshot-scope" aria-label="画像に含める範囲" ${disabled}>
+      <option value="screen">通常</option>
+      <option value="summary"${screenshotScope === 'summary' ? ' selected' : ''}>集計のみ</option>
+    </select>
     ${btn('save-screenshot', 'PNG保存', 'download', 'small', `aria-label="スクリーンショットを保存" title="スクリーンショットをPNGで保存" ${disabled}`)}
     ${btn('copy-screenshot', '画像をコピー', 'copy', 'small', `title="スクリーンショットをクリップボードにコピー" ${disabled}`)}
   </div>`;
 }
-function renderOverallSummary(edition) {
+function renderScreenshotHeading(title, context, edition) {
+  return `<header class="page-heading screenshot-heading"><div><h1>${esc(title)}</h1><p>${esc(context)}</p></div>
+    <span class="edition">CoC ${editionLabel(edition)}</span></header>`;
+}
+function renderOverallSummary(edition, image = false) {
   const { stat, counts, scenarios, characters } = summarizeOverall(data, edition);
-  return `<section class="page-heading overall-heading"><div><h1>全体集計</h1>
-      <p>${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者</p></div>
+  const context = `${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者`;
+  const heading = image ? renderScreenshotHeading('全体集計', context, edition)
+    : `<section class="page-heading overall-heading"><div><h1>全体集計</h1><p>${context}</p></div>
     <div class="page-heading-actions"><div class="segmented overall-editions" role="group" aria-label="全体集計の版">
       ${['6th', '7th'].map(key => `<button type="button" class="${key === edition ? 'active' : ''}" data-action="overall-edition" data-edition="${key}" aria-pressed="${key === edition}">${editionLabel(key)} <span>${fmt(counts[key])}件</span></button>`).join('')}
-    </div>${screenshotButtons()}</div></section>
+    </div>${screenshotButtons()}</div></section>`;
+  return `${heading}
     ${renderStats(stat, edition)}
     <div class="overall-chart">${renderChart(stat, edition)}</div>
     <div class="overall-breakdown">
       ${renderSummaryTable('シナリオ別', 'シナリオ', scenarios)}
       ${renderSummaryTable('探索者別', '探索者', characters)}
     </div>`;
+}
+function renderScreenshotSummary(edition) {
+  if (view === 'summary') return renderOverallSummary(edition, true);
+  const stat = scopedSummary();
+  return `${renderScreenshotHeading(currentScenario().name, currentCharacter()?.name ?? '全探索者', edition)}
+    ${renderStats(stat, edition)}
+    <div class="overall-chart">${renderChart(stat, undefined, false)}</div>`;
 }
 function renderSummaryTable(title, label, groups) {
   const content = groups.length ? `<div class="table-wrap"><table aria-label="${title}">
@@ -417,9 +435,9 @@ function thresholdHTML(value, edition, difficulty, kind) {
   return Object.entries(DIFFICULTIES).map(([key, label]) =>
     `<div class="${key === difficulty ? 'required-threshold' : ''}">${label}<strong>${difficultyTarget(value, key)}</strong></div>`).join('');
 }
-function renderChart(stat, overall) {
-  const check = overall ? null : currentCheck();
-  if (!overall && chartMode === 'theory' && !check) chartMode = 'actual';
+function renderChart(stat, overall, interactive = !overall) {
+  const check = interactive ? currentCheck() : null;
+  if (interactive && chartMode === 'theory' && !check) chartMode = 'actual';
   const theory = Boolean(check) && chartMode === 'theory';
   const edition = editionOf(currentCharacter());
   const target = theory ? targetFor(check, edition) : null;
@@ -435,8 +453,8 @@ function renderChart(stat, overall) {
   let position = 0;
   const segments = results.map(r => { const start = position; position += total ? counts[r.key] / total * 100 : 0; return `${r.color} ${start}% ${position}%`; }).join(',');
   const gradient = total ? `conic-gradient(${segments})` : 'conic-gradient(#314247 0% 100%)';
-  return `<section class="panel chart-panel"><div class="panel-head"><div class="panel-title">${icon('chart')}<h2>出目の傾向</h2></div>${overall ? '' : `<div class="segmented" role="group" aria-label="確率の表示"><button class="${!theory ? 'active' : ''}" data-action="chart-mode" data-mode="actual" aria-pressed="${!theory}">実測</button><button class="${theory ? 'active' : ''}" data-action="chart-mode" data-mode="theory" aria-pressed="${theory}" ${!check ? 'disabled title="探索者を選ぶと理論値を表示できます"' : ''}>理論値</button></div>`}</div>
-    <div class="chart-body"><div class="chart-content"><div class="donut" style="background:${gradient}" role="img" aria-label="${theory ? '理論上の' : '記録された'}成功率 ${total ? pct(successes, total) + '%' : '記録なし'}"><div class="donut-center"><small>${theory ? '理論上の成功率' : '全成功の出現率'}</small><strong>${total ? pct(successes, total) : '—'}${total ? '<span>%</span>' : ''}</strong><span class="count">${theory ? theoryTarget : `${fmt(successes)} / ${fmt(total)} ROLLS`}</span></div></div>
+  return `<section class="panel chart-panel"><div class="panel-head"><div class="panel-title">${icon('chart')}<h2>出目の傾向</h2></div>${interactive ? `<div class="segmented" role="group" aria-label="確率の表示"><button class="${!theory ? 'active' : ''}" data-action="chart-mode" data-mode="actual" aria-pressed="${!theory}">実測</button><button class="${theory ? 'active' : ''}" data-action="chart-mode" data-mode="theory" aria-pressed="${theory}" ${!check ? 'disabled title="探索者を選ぶと理論値を表示できます"' : ''}>理論値</button></div>` : ''}</div>
+    <div class="chart-body"><div class="chart-content"><div class="donut" style="background:${gradient}" role="img" aria-label="${theory ? '理論上の' : '記録された'}成功率 ${total ? pct(successes, total) + '%' : '記録なし'}"><div class="donut-hole" aria-hidden="true"></div><div class="donut-center"><small>${theory ? '理論上の成功率' : '全成功の出現率'}</small><strong>${total ? pct(successes, total) : '—'}${total ? '<span>%</span>' : ''}</strong><span class="count">${theory ? theoryTarget : `${fmt(successes)} / ${fmt(total)} ROLLS`}</span></div></div>
     <div class="legend">${results.map(r => `<div class="legend-row" style="--result-color:${r.color}"><span class="legend-key"></span><span class="name">${r.key === 'extreme' ? r.short : r.label}</span><strong>${pct(counts[r.key], total)}%</strong></div>`).join('')}</div></div>
     <div class="chart-foot"><div class="chart-metric"><small>記録したロール</small><strong>${fmt(stat.total)}<span>回</span></strong></div><div class="chart-metric"><small>平均の出目</small><strong>${stat.average === null ? '—' : stat.average.toFixed(1)}</strong></div><div class="chart-metric"><small>全成功の回数</small><strong>${fmt(stat.successes)}<span>回</span></strong></div></div>
     <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${scopeLabel}の全判定を集計。${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
@@ -842,7 +860,7 @@ function download(content, filename, type) {
   const url=URL.createObjectURL(new Blob([content],{type}));
   const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-async function captureScreenshot(panel) {
+async function captureScreenshot(panel, summary) {
   await import('./vendor/html2canvas-pro.min.js');
   if (!panel.isConnected) throw new Error('画面が切り替わりました。');
   const { width, height } = panel.getBoundingClientRect();
@@ -850,6 +868,7 @@ async function captureScreenshot(panel) {
     backgroundColor: getComputedStyle(document.body).backgroundColor,
     scale: Math.min(2, 8192 / Math.max(width, height), Math.sqrt(12_000_000 / (width * height))),
     ignoreElements: element => element.classList.contains('menu-toggle'),
+    onclone: summary ? (_, clonedPanel) => { clonedPanel.innerHTML = summary; } : undefined,
   });
   try {
     const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
@@ -869,10 +888,11 @@ async function exportScreenshot(button) {
   const panel = button.closest('main');
   const label = view === 'summary' ? '全体集計' : 'ダッシュボード';
   const edition = view === 'summary' ? activeOverallEdition() : scenarioEdition;
+  const summary = screenshotScope === 'summary' ? renderScreenshotSummary(edition) : undefined;
   capturing = true;
-  for (const control of $$('.screenshot-actions button')) control.disabled = true;
+  for (const control of $$('.screenshot-actions button, .screenshot-actions select')) control.disabled = true;
   toast('スクリーンショットを作成しています…');
-  const png = captureScreenshot(panel);
+  const png = captureScreenshot(panel, summary);
   try {
     if (copy) {
       // Safari requires the clipboard write to start during the original click.
@@ -880,7 +900,7 @@ async function exportScreenshot(button) {
       await Promise.all([write, png]);
       toast('画像をクリップボードにコピーしました');
     } else {
-      download(await png, `D100-${label}-${editionLabel(edition)}-${today()}.png`, 'image/png');
+      download(await png, `D100-${label}-${editionLabel(edition)}${summary ? '-集計のみ' : ''}-${today()}.png`, 'image/png');
       toast('スクリーンショットを書き出しました');
     }
   } catch {
@@ -889,7 +909,7 @@ async function exportScreenshot(button) {
   } finally {
     await png.catch(() => {});
     capturing = false;
-    for (const control of $$('.screenshot-actions button')) control.disabled = false;
+    for (const control of $$('.screenshot-actions button, .screenshot-actions select')) control.disabled = false;
   }
 }
 function exportJSON() { download(JSON.stringify({...data,exportedAt:new Date().toISOString()},null,2),`D100-backup-${today()}.json`,'application/json;charset=utf-8');toast('バックアップを書き出しました'); }
@@ -964,10 +984,10 @@ function openExcelImport(previous = {}) {
       <label for="excel-paste">見出しと出目を含む範囲</label>
       <textarea id="excel-paste" name="paste" rows="3" maxlength="2000000" placeholder="Excelで「技能」「出目」などの見出しを含めてコピー">${esc(previous.paste)}</textarea>
     </details>
-    <div class="field"><label for="excel-scenario">シナリオ</label><select id="excel-scenario" name="scenario">
+    <div class="field"><label for="excel-scenario">シナリオ</label><select id="excel-scenario" name="scenario" aria-describedby="excel-scenario-status">
       ${data.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === (defaults.scenarioId ?? scenarioId) ? ' selected' : ''}>${esc(s.name)}${s.date ? ' · ' + esc(s.date) : ''}</option>`).join('')}
       <option value=""${defaults.scenarioId === '' ? ' selected' : ''}>新しいシナリオ…</option>
-    </select></div>
+    </select><p class="form-help" id="excel-scenario-status" role="status" hidden></p></div>
     <div class="field" id="excel-scenario-field" hidden><label for="excel-scenario-name">新しいシナリオ名</label>
       <input class="control" id="excel-scenario-name" name="scenarioName" maxlength="80" value="${esc(defaults.scenarioName)}">
     </div>
@@ -1027,6 +1047,7 @@ function openExcelImport(previous = {}) {
   const status = $('#excel-status', form);
   const paste = $('#excel-paste', form);
   const scenario = $('#excel-scenario', form);
+  const scenarioStatus = $('#excel-scenario-status', form);
   const scenarioInput = $('#excel-scenario-name', form);
   const character = $('#excel-character', form);
   const characterInput = $('#excel-character-name', form);
@@ -1034,14 +1055,15 @@ function openExcelImport(previous = {}) {
   const edition = $('#excel-edition', form);
   const date = $('#excel-date', form);
   const submit = $('button[type="submit"]', form);
+  const usesWorksheet = () => Boolean(workbook && /\.xlsx$/i.test(file?.name) && !paste.value.trim());
   const updateFile = preferred => {
     if (preferred !== undefined) {
       sheets.innerHTML = workbook ? workbook.names.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('') : '';
       if (workbook?.names.includes(preferred)) sheets.value = preferred;
     }
     const usesPaste = Boolean(paste.value.trim());
-    $('#excel-sheet-field', form).hidden = !workbook || usesPaste;
-    submit.disabled = loading || (!workbook && !usesPaste);
+    $('#excel-sheet-field', form).hidden = !usesWorksheet();
+    submit.disabled = loading || (!workbook && !usesPaste) || scenario.selectedIndex === -1;
     status.textContent = loading ? '読み込んでいます…' : usesPaste ? '貼り付けたセルを使います。'
       : workbook ? file.name : '.xlsxまたはCSVを選んでください。';
   };
@@ -1055,15 +1077,40 @@ function openExcelImport(previous = {}) {
   };
   const updateScenario = (preferred, fromSheet) => {
     const selected = data.scenarios.find(s => s.id === scenario.value);
-    $('#excel-scenario-field', form).hidden = scenarioInput.disabled = Boolean(selected);
-    scenarioInput.required = !selected;
+    const create = !selected && scenario.selectedIndex !== -1;
+    $('#excel-scenario-field', form).hidden = scenarioInput.disabled = !create;
+    scenarioInput.required = create;
     populateImportCharacters(character, scenario.value, '<option value="">新しい探索者…</option>' + iacharaOption, preferred, fromSheet);
     updateCharacter();
   };
-  scenario.addEventListener('change', () => {
+  const updateDestination = () => {
     updateScenario(undefined, usesIachara(character));
     date.value = data.scenarios.find(s => s.id === scenario.value)?.date || today();
+    updateFile();
+  };
+  const applyWorksheetName = () => {
+    if (!usesWorksheet()) return;
+    const name = sheets.value.trim().slice(0, 80);
+    if (!name) return;
+    const matches = data.scenarios.filter(s => s.name.trim() === name);
+    const chosen = matches.length === 1 ? matches[0] : matches.find(s => s.id === scenario.value);
+    if (matches.length > 1 && !chosen) {
+      scenario.selectedIndex = -1;
+      scenarioStatus.textContent = '同名のシナリオが複数あります。取り込み先を選んでください。';
+    } else {
+      scenario.value = chosen?.id ?? '';
+      scenarioStatus.textContent = chosen ? 'ワークシート名と同名のシナリオを選びました。' : 'ワークシート名を新しいシナリオ名に入れました。';
+    }
+    scenarioInput.value = name;
+    scenarioStatus.hidden = false;
+    updateDestination();
+  };
+  scenario.addEventListener('change', () => {
+    scenarioStatus.hidden = true;
+    updateDestination();
   });
+  scenarioInput.addEventListener('input', () => { scenarioStatus.hidden = true; });
+  sheets.addEventListener('change', applyWorksheetName);
   character.addEventListener('change', updateCharacter);
   paste.addEventListener('input', () => updateFile());
   if (paste.value) paste.closest('details').open = true;
@@ -1073,6 +1120,7 @@ function openExcelImport(previous = {}) {
     file = selected;
     workbook = undefined;
     loading = true;
+    scenarioStatus.hidden = true;
     updateFile('');
     $('#form-error').classList.remove('visible');
     try {
@@ -1087,6 +1135,7 @@ function openExcelImport(previous = {}) {
       if (form.isConnected && selected === file && modal.open) {
         loading = false;
         updateFile('');
+        applyWorksheetName();
       }
     }
   });
@@ -1499,6 +1548,7 @@ document.addEventListener('submit',event=>{
 });
 document.addEventListener('change',event=>{
   const el=event.target;
+  if (el.id === 'screenshot-scope') screenshotScope = el.value;
   if (el.id === 'character-edition') changeCharacterEdition(el);
   if(el.id==='scenario-select')changeScenario(el.value);
   if(el.id==='quick-character'&&el.value){characterId=el.value;checkId = ''; rollDifficulty = 'regular';saveSelection();render();}
