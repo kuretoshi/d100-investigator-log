@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyRecord } from '../dist/rules.mjs';
 import { exportRollCSV, prepareRollCSVImport } from '../dist/roll-csv.mjs';
-import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile, readCCfoliaFiles } from '../dist/ccfolia.mjs';
+import { groupCCfoliaRolls, groupSelectedCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile, readCCfoliaFiles } from '../dist/ccfolia.mjs';
 
 test('URLリンクはココフォリアのHTTPSルームだけを開ける', () => {
   assert.equal(parseCCfoliaRoomUrl(' https://ccfolia.com/rooms/Ab9-_0 '), 'https://ccfolia.com/rooms/Ab9-_0');
@@ -50,6 +50,28 @@ test('複数ログのタブをまとめ、各ファイル間の重複と同一�
   assert.equal(merged.tabs.get('情報').length, 1);
   await assert.rejects(readCCfoliaFiles([emptyTab]), /発言がありません/);
   await assert.rejects(readCCfoliaFiles([first, asFile('破損したログ.json', 'invalid')]), /破損したログ\.json/);
+});
+
+test('選んだ複数タブの発言日時を使い、タブをまたいでプッシュを紐付けない', async () => {
+  const log = await readCCfoliaFile(asFile('卓.json', JSON.stringify({ messages: [
+    message('CC<=65 【目星】', '(1D100<=65) ＞ 81 ＞ 失敗', { createdAt: '2026/11/18 16:00:00' }),
+    message('CC<=65 【目星】 プッシュ', '(1D100<=65) ＞ 85 ＞ 失敗',
+      { channel: 'info', createdAt: '2026-11-19T15:00:03+09:00' }),
+    message('CC<=65 【目星】', '(1D100<=65) ＞ 01 ＞ 決定的成功', { channel: 'other' }),
+  ] })));
+  const entries = groupSelectedCCfoliaRolls(log.tabs, ['情報', 'メイン']).get('天城 凛');
+  const plan = prepareCCfoliaImport(empty(), { ...selection, date: '' }, sheet(), entries, makeId());
+  assert.deepEqual([plan.added, plan.missingTime], [2, 0]);
+  assert.deepEqual(plan.data.rolls.map(roll => roll.at), [
+    new Date(2026, 10, 18, 16, 0, 0).toISOString(), '2026-11-19T06:00:03.000Z',
+  ].sort());
+  assert.equal(plan.data.rolls.find(roll => roll.value === 85).pushOf, undefined);
+  assert.match(plan.data.rolls.find(roll => roll.value === 85).note, /\[情報\]/);
+  assert.ok(plan.preview.every(roll => roll.hasLoggedTime));
+  const existing = { ...selection, scenarioId: plan.firstScenarioId, date: '' };
+  const replay = prepareCCfoliaImport(plan.data, existing, sheet(),
+    groupSelectedCCfoliaRolls(log.tabs, ['情報']).get('天城 凛'), makeId());
+  assert.deepEqual([replay.added, replay.duplicates], [0, 1]);
 });
 
 test('JSONからタブと発言者を分離し、採用出目と判定時の目標値を保存する', async () => {

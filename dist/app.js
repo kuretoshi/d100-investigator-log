@@ -1,7 +1,7 @@
 import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultForEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
-import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
+import { groupSelectedCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
 import { prepareExcelImport, readExcelMemo, readMemoRows, readPastedExcel } from './excel-rolls.mjs';
 
 const KEY = 'd100-investigator-log-v1';
@@ -1015,6 +1015,7 @@ function openCCfoliaImport(previous = {}) {
   let log = previous.log;
   let files = previous.files ?? [];
   let loading = false;
+  let speakers = new Map();
   openModal('ココフォリアのログを読み込む', `
     <details class="field ccfolia-room"${previous.roomUrl ? ' open' : ''}>
       <summary>ルームURLから開く</summary>
@@ -1041,12 +1042,17 @@ function openCCfoliaImport(previous = {}) {
       <input class="control" id="ccfolia-url" name="url" type="url" placeholder="https://iachara.com/view/…" value="${esc(previous.url)}" autocomplete="url" required>
       <p class="form-help">いあきゃらの閲覧用URLを入力してください。6版・7版を自動で判別します。</p>
     </div>
-    <div class="field"><label for="ccfolia-tab">取り込むタブ</label>
-      <select id="ccfolia-tab" name="tab" required></select>
-    </div>
-    <div class="field"><label for="ccfolia-date">セッション日</label>
-      <input class="control" id="ccfolia-date" name="date" type="date" value="${esc(previous.selection?.date ?? (currentScenario().date || today()))}" required>
-      <p class="form-help">日時のないログに使います。</p>
+    <fieldset class="field ccfolia-tabs">
+      <legend class="label">取り込むタブ</legend>
+      <label class="ccfolia-tab-option" id="ccfolia-select-all-field" hidden>
+        <input id="ccfolia-select-all" type="checkbox">すべてのタブを選択
+      </label>
+      <div id="ccfolia-tab-options" class="ccfolia-tab-options"></div>
+      <p class="form-help" id="ccfolia-time-status" role="status"></p>
+    </fieldset>
+    <div class="field" id="ccfolia-date-field" hidden><label for="ccfolia-date">日時がないロールのセッション日</label>
+      <input class="control" id="ccfolia-date" name="date" type="date" value="${esc(previous.selection?.date || currentScenario().date || today())}" disabled>
+      <p class="form-help">発言日時が入っているロールには、ログの日時を使います。</p>
     </div>
     <p class="form-help" id="ccfolia-sheet-status" role="status"></p>
   `, formFooter('内容を確認'), async form => {
@@ -1055,27 +1061,29 @@ function openCCfoliaImport(previous = {}) {
     const fields = new FormData(form);
     const scenarioName = fields.get('scenario') ? data.scenarios.find(s => s.id === fields.get('scenario'))?.name
       : String(fields.get('scenarioName')).trim();
-    const tab = fields.get('tab');
-    const speakers = groupCCfoliaRolls(log.tabs.get(tab) ?? []);
-    const selection = { scenarioId: fields.get('scenario'), scenarioName, tab, date: fields.get('date'), fileTitle: log.fileTitle };
-    if (!scenarioName || !speakers.size || !/^\d{4}-\d\d-\d\d$/.test(selection.date)) {
-      showError(new Error(!scenarioName ? 'シナリオ名を入力してください。' : !speakers.size
-        ? 'このタブに取り込める1D100のロールがありません。' : 'セッション日を入力してください。'));
+    const selection = {
+      scenarioId: fields.get('scenario'), scenarioName, tabs: fields.getAll('tab'),
+      date: fields.get('date') ?? '', fileTitle: log.fileTitle,
+    };
+    if (!scenarioName || !speakers.size) {
+      showError(new Error(!scenarioName ? 'シナリオ名を入力してください。' : '選んだタブに取り込める1D100のロールがありません。'));
       return;
     }
+    const selectedSpeakers = speakers;
     const saved = { log, files, selection, url: fields.get('url'), roomUrl: parseCCfoliaRoomUrl(roomUrl.value) };
     loading = true;
     input.disabled = submit.disabled = true;
     sheetStatus.textContent = 'シートを読み込んでいます…';
     try {
       const sheet = await readIacharaForModal(saved.url);
-      if (modal.open && form.isConnected) openCCfoliaReview(saved, sheet, speakers);
+      if (modal.open && form.isConnected) openCCfoliaReview(saved, sheet, selectedSpeakers);
     } catch (error) {
       if (modal.open && form.isConnected) showError(error);
     } finally {
       loading = false;
-      input.disabled = submit.disabled = false;
+      input.disabled = false;
       sheetStatus.textContent = '';
+      if (form.isConnected) updateTabSelection();
     }
   });
   const modal = $('#modal');
@@ -1086,7 +1094,10 @@ function openCCfoliaImport(previous = {}) {
   const roomLink = $('#ccfolia-room-link', form);
   const scenario = $('#ccfolia-scenario', form);
   const name = $('#ccfolia-scenario-name', form);
-  const tabs = $('#ccfolia-tab', form);
+  const tabOptions = $('#ccfolia-tab-options', form);
+  const selectAll = $('#ccfolia-select-all', form);
+  const date = $('#ccfolia-date', form);
+  const timeStatus = $('#ccfolia-time-status', form);
   const fileStatus = $('#ccfolia-file-status', form);
   const sheetStatus = $('#ccfolia-sheet-status', form);
   const submit = $('button[type="submit"]', form);
@@ -1096,14 +1107,33 @@ function openCCfoliaImport(previous = {}) {
     name.required = create;
     if (create && !name.value && log) name.value = log.fileTitle.slice(0, 80);
   };
-  const updateTabs = preferred => {
-    tabs.innerHTML = log ? [...log.tabs.keys()].map(tab => `<option value="${esc(tab)}">${esc(tab)}</option>`).join('')
-      : '<option value="">ログを選ぶと表示されます</option>';
-    if (log?.tabs.has(preferred)) tabs.value = preferred;
-    else if (log?.tabs.has('メイン')) tabs.value = 'メイン';
-    tabs.disabled = submit.disabled = !log;
+  const updateTabSelection = () => {
+    const controls = $$('input[name="tab"]', tabOptions);
+    const selected = controls.filter(input => input.checked).map(input => input.value);
+    selectAll.checked = controls.length > 0 && selected.length === controls.length;
+    selectAll.indeterminate = selected.length > 0 && selected.length < controls.length;
+    speakers = log ? groupSelectedCCfoliaRolls(log.tabs, selected) : new Map();
+    const needsDate = [...speakers.values()].some(entries => entries.some(roll => !roll.at));
+    $('#ccfolia-date-field', form).hidden = date.disabled = !needsDate;
+    date.required = needsDate;
+    timeStatus.textContent = speakers.size && !needsDate ? 'ログの発言日時を使います。' : '';
+    submit.disabled = loading || !selected.length;
+  };
+  const updateTabs = (preferred = []) => {
+    const names = log ? [...log.tabs.keys()] : [];
+    const chosen = preferred.length ? preferred : [log?.tabs.has('メイン') ? 'メイン' : names[0]];
+    $('#ccfolia-select-all-field', form).hidden = names.length < 2;
+    tabOptions.innerHTML = names.length ? names.map(tab =>
+      `<label class="ccfolia-tab-option"><input name="tab" type="checkbox" value="${esc(tab)}"${chosen.includes(tab) ? ' checked' : ''}>${esc(tab)}</label>`).join('')
+      : '<p class="form-help">ログを選ぶとタブが表示されます。</p>';
+    updateTabSelection();
     updateScenario();
   };
+  tabOptions.addEventListener('change', updateTabSelection);
+  selectAll.addEventListener('change', () => {
+    for (const input of $$('input[name="tab"]', tabOptions)) input.checked = selectAll.checked;
+    updateTabSelection();
+  });
   scenario.addEventListener('change', updateScenario);
   const updateRoomLink = () => {
     const url = parseCCfoliaRoomUrl(roomUrl.value);
@@ -1146,7 +1176,7 @@ function openCCfoliaImport(previous = {}) {
     loadFiles(input.files);
   });
   if (log) fileStatus.textContent = `${fileLabel()} · ${fmt(log.tabs.size)}タブ`;
-  updateTabs(previous.selection?.tab);
+  updateTabs(previous.selection?.tabs);
 }
 function openCCfoliaReview(saved, sheet, speakers) {
   const { selection } = saved;
@@ -1154,7 +1184,7 @@ function openCCfoliaReview(saved, sheet, speakers) {
   let imported;
   let revision;
   openModal('ココフォリアの取り込みを確認', `
-    <p class="info-text">${esc(selection.scenarioName)} · ${esc(selection.tab)}<br>${esc(sheet.name)} · ${editionLabel(editionOf(sheet))}</p>
+    <p class="info-text">${esc(selection.scenarioName)} · ${esc(selection.tabs.join('、'))}<br>${esc(sheet.name)} · ${editionLabel(editionOf(sheet))}</p>
     <div class="field"><label for="ccfolia-speaker">ログの発言者名</label>
       <select id="ccfolia-speaker" name="speaker" required autofocus><option value="">発言者を選択</option>
         ${names.map(name => `<option value="${esc(name)}">${esc(name)} · ${fmt(speakers.get(name).length)}件</option>`).join('')}
@@ -1182,9 +1212,11 @@ function openCCfoliaReview(saved, sheet, speakers) {
         <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件${imported.skipped ? ` · 判定に必要な情報がないため除外 ${fmt(imported.skipped)}件` : ''}</div>
         ${imported.added && imported.newCharacter ? '<p class="form-help">キャラクターシートから探索者を登録します。</p>' : ''}
         ${imported.sheetValues ? `<p class="form-help">${fmt(imported.sheetValues)}件はシートの現在値で判定します。</p>` : ''}
+        ${imported.added > imported.missingTime ? `<p class="form-help">${fmt(imported.added - imported.missingTime)}件はログの発言日時で記録します。</p>` : ''}
         ${imported.missingTime ? `<p class="form-help">日時のない${fmt(imported.missingTime)}件は ${esc(selection.date)} にログの順番で記録します。</p>` : ''}
         ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
-          `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}`;
+          `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}<br>
+            <small class="muted">${selection.tabs.length > 1 ? esc(roll.tab) + ' · ' : ''}${roll.hasLoggedTime ? esc(new Date(roll.at).toLocaleString('ja-JP', { hour12: false })) : esc(selection.date)}</small></p></div>`).join('')}</div>` : ''}`;
     } catch (error) {
       showError(error);
     }

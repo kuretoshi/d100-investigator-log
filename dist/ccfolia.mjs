@@ -32,9 +32,30 @@ function tabName(label, channel, fallback) {
 }
 
 function timestamp(input) {
-  if (typeof input !== 'number' && (typeof input !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(input))) return null;
-  const date = new Date(input);
+  const text = typeof input === 'string' ? input.trim() : '';
+  let date;
+  if (typeof input === 'number' || /^\d{13}$/.test(text)) {
+    const milliseconds = Number(input);
+    if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null;
+    date = new Date(milliseconds);
+  } else {
+    const parts = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/i);
+    if (!parts) return null;
+    const [, y, m, d, h, min, sec = '00', fraction = '', zone] = parts;
+    const wallTime = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}T${h.padStart(2, '0')}:${min}:${sec}`;
+    const utc = new Date(wallTime + 'Z');
+    if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 19) !== wallTime) return null;
+    const milliseconds = fraction ? '.' + fraction.slice(1, 4).padEnd(3, '0') : '';
+    const offset = zone?.replace(/^([+-]\d{2})(\d{2})$/, '$1:$2') ?? '';
+    date = new Date(wallTime + milliseconds + offset);
+  }
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function htmlTimestamp(row, time) {
+  return timestamp(time?.getAttribute('datetime'))
+    ?? timestamp(row.dataset.createdAt) ?? timestamp(time?.dataset.timestamp)
+    ?? timestamp(time?.getAttribute('title')) ?? timestamp(time?.textContent);
 }
 
 function readJSON(text) {
@@ -63,16 +84,18 @@ function readHTML(text, name) {
     return Array.from(modern).flatMap(article => {
       const speaker = article.querySelector('.speaker')?.textContent.trim();
       if (!speaker || article.classList.contains('system')) return [];
+      const time = article.querySelector('time[datetime]') ?? article.querySelector('.timestamp, time');
       return [{
         tab: tabName(article.querySelector('.channel-name')?.textContent, article.dataset.channel, fallback),
         speaker, command: article.querySelector('.message-text')?.textContent ?? '',
         result: article.querySelector('.roll-result')?.textContent ?? '',
-        at: timestamp(article.querySelector('time[datetime]')?.getAttribute('datetime')),
+        at: htmlTimestamp(article, time),
       }];
     });
   }
   const legacy = Array.from(root.querySelectorAll('p[style]')).flatMap(paragraph => {
-    const spans = paragraph.querySelectorAll(':scope > span');
+    const time = paragraph.querySelector(':scope > time, :scope > .timestamp');
+    const spans = Array.from(paragraph.querySelectorAll(':scope > span')).filter(span => span !== time);
     if (spans.length < 3 || !/color\s*:/.test(paragraph.getAttribute('style'))) return [];
     const speaker = spans[1].textContent.trim() || 'noname';
     if (speaker === 'system') return [];
@@ -80,7 +103,7 @@ function readHTML(text, name) {
     for (const br of body.querySelectorAll('br')) br.replaceWith('\n');
     return [{
       tab: tabName(spans[0].textContent, undefined, fallback), speaker,
-      command: '', result: body.textContent.trim(), at: null,
+      command: '', result: body.textContent.trim(), at: htmlTimestamp(paragraph, time),
     }];
   });
   if (!legacy.length && !root.querySelector('.log-title')
@@ -124,6 +147,7 @@ export async function readCCfoliaFiles(files) {
   if (files.reduce((total, file) => total + file.size, 0) > MAX_LOG_BYTES) throw new Error(LARGE_LOG);
   const tabs = new Map();
   const seen = new Map();
+  let order = 0;
   let remaining = MAX_LOG_BYTES;
   for (const file of files) {
     try {
@@ -138,7 +162,7 @@ export async function readCCfoliaFiles(files) {
         if (count <= (seen.get(key) ?? 0)) continue;
         seen.set(key, count);
         if (!tabs.has(message.tab)) tabs.set(message.tab, []);
-        tabs.get(message.tab).push(message);
+        tabs.get(message.tab).push({ ...message, order: order++ });
       }
     } catch (error) {
       throw new Error(file.name + ' — ' + error.message);
@@ -178,9 +202,18 @@ export function groupCCfoliaRolls(messages) {
     const parsed = readPercentileResults(message);
     if (!parsed.length) continue;
     if (!speakers.has(message.speaker)) speakers.set(message.speaker, []);
-    for (const roll of parsed) speakers.get(message.speaker).push({ ...roll, at: message.at, logTitle: message.logTitle });
+    for (const roll of parsed) speakers.get(message.speaker).push({
+      ...roll, at: message.at, logTitle: message.logTitle, tab: message.tab,
+    });
   }
   return speakers;
+}
+
+export function groupSelectedCCfoliaRolls(tabs, selected) {
+  const messages = selected.flatMap(tab => tabs.get(tab) ?? []);
+  if (messages.every(message => message.at)) messages.sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order);
+  else messages.sort((a, b) => a.order - b.order);
+  return groupCCfoliaRolls(messages);
 }
 
 export function matchCCfoliaSpeaker(names, sheetName) {
@@ -233,12 +266,13 @@ function rollValues(input, sheet) {
 }
 
 export function prepareCCfoliaImport(data, selection, sheet, entries, createId) {
-  const { scenarioId, scenarioName, fileTitle, tab, speaker, date } = selection;
+  const { scenarioId, scenarioName, fileTitle, speaker, date } = selection;
   const next = structuredClone(data);
   let scenario = next.scenarios.find(item => item.id === scenarioId);
   if (scenarioId && !scenario) throw new Error('選択したシナリオが見つかりません。');
-  if (!scenario) {
-    scenario = { id: createId(), name: scenarioName, date, note: '', characters: [] };
+  const newScenario = !scenario;
+  if (newScenario) {
+    scenario = { id: createId(), name: scenarioName, date: '', note: '', characters: [] };
     next.scenarios.push(scenario);
   }
   let character = findSheetCharacter(scenario.characters, sheet);
@@ -252,6 +286,7 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
   const lastFailure = new Map();
   const repetitions = new Map();
   const added = [];
+  const preview = [];
   let duplicates = 0;
   let skipped = 0;
   let sheetValues = 0;
@@ -260,6 +295,9 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
   for (const [index, input] of entries.entries()) {
     const parsed = rollValues(input, sheet);
     if (!parsed) { skipped++; continue; }
+    if (!input.at && !Number.isFinite(midnight)) throw new Error('日時がないロールに使うセッション日を入力してください。');
+    const tab = input.tab ?? selection.tab;
+    const checkKey = JSON.stringify([tab, parsed.roll.checkName]);
     const timeOrSession = input.at ?? [date, input.logTitle || fileTitle];
     const key = [tab, speaker, timeOrSession, input.command, input.result];
     const signature = JSON.stringify(key);
@@ -269,8 +307,8 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
     if (existing.has(id)) {
       duplicates++;
       const roll = existing.get(id);
-      if (canPushRoll(roll)) lastFailure.set(roll.checkName, roll);
-      else lastFailure.delete(roll.checkName);
+      if (canPushRoll(roll)) lastFailure.set(checkKey, roll);
+      else lastFailure.delete(checkKey);
       continue;
     }
     const roll = {
@@ -281,20 +319,27 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
     if (parsed.usedSheet) sheetValues++;
     if (!input.at) missingTime++;
     if (/プッシュ(?:ロール)?|\bpush(?:ed)?\b/i.test(input.command)) {
-      const parent = lastFailure.get(roll.checkName);
+      const parent = lastFailure.get(checkKey);
       if (parent && !claimed.has(parent.id)) {
         roll.pushOf = parent.id;
         claimed.add(parent.id);
       }
     }
-    if (canPushRoll(roll)) lastFailure.set(roll.checkName, roll);
-    else lastFailure.delete(roll.checkName);
+    if (canPushRoll(roll)) lastFailure.set(checkKey, roll);
+    else lastFailure.delete(checkKey);
     added.push(roll);
+    if (preview.length < 5) preview.push({ ...roll, tab, hasLoggedTime: Boolean(input.at) });
   }
-  if (added.length) next.rolls = next.rolls.concat(added).sort((a, b) => a.at.localeCompare(b.at));
+  if (added.length) {
+    next.rolls = next.rolls.concat(added).sort((a, b) => a.at.localeCompare(b.at));
+    if (newScenario) {
+      const first = new Date(added.reduce((earliest, roll) => roll.at < earliest ? roll.at : earliest, added[0].at));
+      scenario.date = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-${String(first.getDate()).padStart(2, '0')}`;
+    }
+  }
   return {
     data: added.length ? validateBackup(next) : data,
     added: added.length, duplicates, skipped, sheetValues, missingTime, firstScenarioId: scenario.id,
-    characterId: character.id, preview: added.slice(0, 5), newCharacter,
+    characterId: character.id, preview, newCharacter,
   };
 }
