@@ -1009,6 +1009,11 @@ function openExcelImport(previous = {}) {
       </select></div>
     </div>
     <p id="excel-video-help" class="form-help" hidden>表のキャラクター名ごとに振り分けます。6版では目標値だけの行をCCBで判定します。</p>
+    <fieldset id="excel-video-characters" class="field import-options" aria-describedby="excel-video-character-help" hidden disabled>
+      <legend class="label">取り込むキャラクター</legend>
+      <div class="import-option-grid"></div>
+      <p id="excel-video-character-help" class="form-help" aria-live="polite"></p>
+    </fieldset>
     <div class="field"><label for="excel-date">セッション日</label>
       <input class="control" id="excel-date" name="date" type="date" value="${esc(defaults.date ?? (currentScenario().date || today()))}" required>
       <p class="form-help">出目はこの日に、シートの上から順に記録します。動画の時刻は履歴のメモに残ります。</p>
@@ -1025,6 +1030,7 @@ function openExcelImport(previous = {}) {
     const selectedCharacterId = usesIachara(character) ? '' : character.value;
     const selection = {
       scenarioId: scenario.value, scenarioName, characterId: selectedCharacterId, characterName: characterInput.value.trim(),
+      videoCharacters: videoList ? fields.getAll('videoCharacter') : undefined,
       edition: fields.get('edition'), date: fields.get('date'), origin: paste.trim() ? '貼り付け' : [file?.name, worksheet],
     };
     loading = input.disabled = true;
@@ -1064,16 +1070,30 @@ function openExcelImport(previous = {}) {
   const edition = $('#excel-edition', form);
   const date = $('#excel-date', form);
   const submit = $('button[type="submit"]', form);
+  const videoField = $('#excel-video-characters', form);
+  const videoOptions = $('.import-option-grid', videoField);
+  const videoHelp = $('#excel-video-character-help', form);
   const usesWorksheet = () => Boolean(workbook && /\.xlsx$/i.test(file?.name) && !paste.value.trim());
   const activeVideo = () => paste.value.trim() ? undefined : video;
+  const renderVideoCharacters = (preferred) => {
+    const selected = preferred && new Set(preferred);
+    videoOptions.innerHTML = (video?.characters ?? []).map(({ key, name, npc }) =>
+      `<label class="import-option"><input type="checkbox" name="videoCharacter" value="${esc(key)}"${(selected ? selected.has(key) : !npc) ? ' checked' : ''}><span>${esc(name)}${npc && !/\bNPC\b/i.test(name.normalize('NFKC')) ? '（NPC）' : ''}</span></label>`).join('');
+  };
   const updateFile = preferred => {
     if (preferred !== undefined) {
       sheets.innerHTML = workbook ? workbook.names.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('') : '';
       if (workbook?.names.includes(preferred)) sheets.value = preferred;
     }
     const usesPaste = Boolean(paste.value.trim());
+    const fromVideo = activeVideo();
+    const needsCharacter = Boolean(fromVideo && !$('input:checked', videoOptions));
     $('#excel-sheet-field', form).hidden = !usesWorksheet();
-    submit.disabled = loading || (!workbook && !usesPaste) || scenario.selectedIndex === -1;
+    submit.disabled = loading || (!workbook && !usesPaste) || scenario.selectedIndex === -1 || needsCharacter;
+    if (fromVideo) {
+      videoHelp.textContent = !fromVideo.characters.length ? 'キャラクター名のある行がありません。'
+        : needsCharacter ? '取り込むキャラクターを1人以上選んでください。' : 'NPCもチェックを付けると取り込めます。';
+    }
     status.textContent = loading ? '読み込んでいます…' : usesPaste ? '貼り付けたセルを使います。'
       : workbook ? file.name + (activeVideo() ? ' · 動画のロール一覧' : '') : '.xlsxまたはCSVを選んでください。';
   };
@@ -1083,6 +1103,7 @@ function openExcelImport(previous = {}) {
     const fromSheet = !fromVideo && Boolean(usesIachara(character));
     $('#excel-character-field', form).hidden = character.disabled = fromVideo;
     $('#excel-video-help', form).hidden = !fromVideo;
+    videoField.hidden = videoField.disabled = !fromVideo;
     $('#excel-new-character', form).hidden = edition.disabled = !manual && !fromVideo;
     $('#excel-manual-name', form).hidden = characterInput.disabled = !manual;
     $('#excel-iachara-field', form).hidden = urlInput.disabled = !fromSheet;
@@ -1136,6 +1157,7 @@ function openExcelImport(previous = {}) {
       const detected = readVideoRollList(await source.rows(sheets.value));
       if (!isCurrent()) return;
       video = detected;
+      renderVideoCharacters();
       applyWorksheetName();
     } catch (error) {
       if (isCurrent()) showError(error);
@@ -1145,6 +1167,7 @@ function openExcelImport(previous = {}) {
   };
   sheets.addEventListener('change', inspectSheet);
   character.addEventListener('change', updateCharacter);
+  videoField.addEventListener('change', () => updateFile());
   paste.addEventListener('input', () => { updateCharacter(); updateFile(); });
   if (paste.value) paste.closest('details').open = true;
   input.addEventListener('change', async () => {
@@ -1175,6 +1198,7 @@ function openExcelImport(previous = {}) {
       }
     }
   });
+  renderVideoCharacters(defaults.videoCharacters);
   updateScenario(defaults.characterId ?? (characterId === '*' ? undefined : characterId), Boolean(previous.url));
   updateFile(previous.sheet ?? '');
 }
@@ -1185,7 +1209,7 @@ function openExcelReview(previous, imported) {
   openModal('Excelメモの取り込みを確認', `
     <p class="info-text">${esc(selection.scenarioName)}${imported.characterName ? ' · ' + esc(imported.characterName) : ''} · ${editionLabel(imported.edition)}<br>
       ${esc(selection.date)} · ${paste.trim() ? '貼り付けたセル' : esc([file.name, sheet !== file.name && sheet].filter(Boolean).join(' / '))}</p>
-    <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件 · 除外 ${fmt(imported.skipped.length)}件</div>
+    <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件 · 除外 ${fmt(imported.skipped.length)}件${imported.unselected ? ` · 未選択のキャラクター ${fmt(imported.unselected)}行` : ''}</div>
     ${imported.groups?.length ? `<p class="form-help">${imported.groups.map(group => `${esc(group.name)} ${fmt(group.added)}件${group.created ? '（新規）' : ''}`).join(' · ')}</p>` : ''}
     ${skipped ? `<p class="form-help">${imported.groups ? '通常の1D100判定として集計できない行' : '出目・技能名・目標値を確認できなかった行'} ${esc(skipped)}${imported.skipped.length > 8 ? ' ほか' : ''}</p>` : ''}
     ${imported.added && imported.newCharacter ? `<p class="form-help">${selection.characterId ? '登録済みの探索者を取り込み先のシナリオにコピーします。' : url ? 'いあきゃらのシートから探索者を登録します。'

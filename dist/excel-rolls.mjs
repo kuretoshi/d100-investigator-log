@@ -66,6 +66,7 @@ export function readVideoRollList(rows) {
   let title;
   let positions;
   const entries = [];
+  const characters = new Map();
   for (const { number, cells } of rows) {
     if (!positions) {
       const labels = cells.map(normalized);
@@ -79,10 +80,15 @@ export function readVideoRollList(rows) {
     }
     const entry = Object.fromEntries(Object.entries(positions).map(([key, index]) => [key, String(cells[index] ?? '').trim()]));
     if (!entry.name && !entry.check && !entry.value) continue;
+    if (entry.name) {
+      const key = normalizeCharacterName(entry.name);
+      if (!characters.has(key)) characters.set(key, { key, name: entry.name, npc: /\bNPC\b/i.test(normalized(entry.name)) });
+      if (normalized(entry.category).toUpperCase() === 'NPC') characters.get(key).npc = true;
+    }
     entries.push({ ...entry, number });
     if (entries.length > MAX_ROWS) throw new Error('一度に取り込めるのは2万行までです。必要な範囲に分けてください。');
   }
-  return positions ? { title, entries } : undefined;
+  return positions ? { title, entries, characters: [...characters.values()] } : undefined;
 }
 
 function toRoll(entry, edition) {
@@ -209,7 +215,9 @@ export function prepareExcelImport(data, selection, entries, createId, sheet) {
 }
 
 export function prepareVideoExcelImport(data, selection, entries, createId) {
-  const { edition, date, origin } = selection;
+  const { edition, date, origin, videoCharacters } = selection;
+  const selected = videoCharacters && new Set(videoCharacters);
+  if (selected?.size === 0) throw new Error('取り込むキャラクターを1人以上選んでください。');
   const { next, scenario, day } = excelDestination(data, selection, createId);
   const existing = new Set(next.rolls.map(roll => roll.id));
   const characters = new Map();
@@ -218,11 +226,13 @@ export function prepareVideoExcelImport(data, selection, entries, createId) {
   const preview = [];
   const skipped = [];
   let duplicates = 0;
+  let unselected = 0;
   for (const [index, entry] of entries.entries()) {
     const name = entry.name.trim();
+    const nameKey = normalizeCharacterName(name);
+    if (name && selected && !selected.has(nameKey)) { unselected++; continue; }
     const roll = toVideoRoll(entry, edition);
     if (!name || name.length > 80 || !roll) { skipped.push(entry.number); continue; }
-    const nameKey = normalizeCharacterName(name);
     let person = characters.get(nameKey);
     if (!person) {
       const { character } = findImportCharacter(next.scenarios, scenario, undefined, { name, edition });
@@ -247,6 +257,6 @@ export function prepareVideoExcelImport(data, selection, entries, createId) {
     if (created && !character.skills.length) character.skills.push({ id: createId(), name: '目星', value: 25 });
     return { name: character.name, added, created };
   });
-  return { data: finishExcelImport(data, next, additions), added: additions.length, duplicates, skipped,
+  return { data: finishExcelImport(data, next, additions), added: additions.length, duplicates, skipped, unselected,
     firstScenarioId: scenario.id, edition, groups, preview };
 }

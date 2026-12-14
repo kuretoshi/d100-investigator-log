@@ -123,6 +123,7 @@ test('動画のロール一覧をキャラクター別に取り込み、時刻�
   ].join('\n'));
   assert.equal(readVideoRollList(readPastedExcel(memo)), undefined);
   const list = readVideoRollList(rows);
+  assert.deepEqual(list.characters.map(({ name, npc }) => [name, npc]), [['記者', false], ['探偵', false], ['門番', true]]);
   const nextId = ids();
   const source = { ...selection, scenarioName: list.title };
   const first = prepareVideoExcelImport(empty(), source, list.entries, nextId);
@@ -137,4 +138,26 @@ test('動画のロール一覧をキャラクター別に取り込み、時刻�
   const replay = prepareVideoExcelImport(first.data, { ...source, scenarioId: first.firstScenarioId }, list.entries, nextId);
   assert.deepEqual([replay.added, replay.duplicates], [0, 3]);
   assert.equal(replay.data.scenarios[1].characters.length, 3);
+});
+
+test('動画のロール一覧は選んだキャラクターだけを追加し、あとでNPCを取り込める', () => {
+  const list = readVideoRollList(readPastedExcel([
+    'キャラクター\t技能・ロール\t目標値・式\t出目',
+    '森　健\t目星\t60\t21',
+    '門番（ＮＰＣ）\t聞き耳\t50\t31',
+    '森健\t図書館\t55\t41',
+    '星野\t目星\t60\t51',
+  ].join('\n')));
+  assert.deepEqual(list.characters.map(({ name, npc }) => [name, npc]), [['森　健', false], ['門番（ＮＰＣ）', true], ['星野', false]]);
+  const [firstPc, npc, secondPc] = list.characters;
+  const nextId = ids();
+  const source = { ...selection, videoCharacters: [firstPc.key, secondPc.key] };
+  const first = prepareVideoExcelImport(empty(), source, list.entries, nextId);
+  assert.deepEqual([first.added, first.unselected, first.skipped.length], [3, 1, 0]);
+  assert.deepEqual(first.data.scenarios[1].characters.map(c => c.name), ['森　健', '星野']);
+  const existing = { ...source, scenarioId: first.firstScenarioId };
+  const combined = prepareVideoExcelImport(first.data, { ...existing, videoCharacters: [...source.videoCharacters, npc.key] }, list.entries, nextId);
+  assert.deepEqual([combined.added, combined.duplicates, combined.unselected], [1, 3, 0]);
+  assert.deepEqual(combined.data.rolls.map(r => r.value), [21, 31, 41, 51]);
+  assert.throws(() => prepareVideoExcelImport(first.data, { ...existing, videoCharacters: [] }, list.entries, nextId), /1人以上/);
 });
