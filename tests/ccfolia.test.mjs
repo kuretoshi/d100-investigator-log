@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyRecord } from '../dist/rules.mjs';
 import { exportRollCSV, prepareRollCSVImport } from '../dist/roll-csv.mjs';
-import { groupCCfoliaRolls, matchCCfoliaSpeaker, prepareCCfoliaImport, readCCfoliaFile } from '../dist/ccfolia.mjs';
+import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile } from '../dist/ccfolia.mjs';
+
+test('URLリンクはココフォリアのHTTPSルームだけを開ける', () => {
+  assert.equal(parseCCfoliaRoomUrl(' https://ccfolia.com/rooms/Ab9-_0 '), 'https://ccfolia.com/rooms/Ab9-_0');
+  for (const url of ['https://ccfolia.com/', 'http://ccfolia.com/rooms/Ab9', 'https://ccfolia.com.example/rooms/Ab9',
+    'https://guest@ccfolia.com/rooms/Ab9', 'https://ccfolia.com/room-packages/Ab9', 'javascript:alert(1)']) {
+    assert.equal(parseCCfoliaRoomUrl(url), null);
+  }
+});
 
 const empty = () => ({ version: 1, rolls: [], scenarios: [{ id: 'other', name: '別の事件', characters: [] }] });
 const sheet = (edition = '7th') => ({

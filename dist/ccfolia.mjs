@@ -8,6 +8,14 @@ const MAX_LOG_BYTES = 100 * 1024 * 1024;
 const DIFFICULTIES = { r: 'regular', h: 'hard', e: 'extreme' };
 const INVALID_LOG = 'ココフォリアのログを読み取れません。「ログ出力」や「全ログ出力」のファイルを選んでください。';
 
+export function parseCCfoliaRoomUrl(text) {
+  let url;
+  try { url = new URL(String(text ?? '').trim()); } catch { return null; }
+  if (url.origin !== 'https://ccfolia.com' || url.username || url.password
+    || !/^\/rooms\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) return null;
+  return url.href;
+}
+
 function bracketName(name) {
   return name.match(/\[([^\]]+)\](?:_\d+)*(?:\.html?)?$/i)?.[1];
 }

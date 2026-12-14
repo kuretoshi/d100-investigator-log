@@ -17,8 +17,10 @@
 .field[hidden],.push-exclusion[hidden],#six-roll-controls[hidden]{display:none}
 .guide-nav-link{text-decoration:none}
 #excel-new-character[hidden]{display:none}
-.excel-paste summary{cursor:pointer;color:var(--green);font-size:.875rem}
-.excel-paste label{margin-top:10px}
+.excel-paste summary,.ccfolia-room summary{cursor:pointer;color:var(--green);font-size:.875rem}
+.excel-paste label,.ccfolia-room label{margin-top:10px}
+.ccfolia-room .button{text-decoration:none;flex-shrink:0}
+.ccfolia-room .button[aria-disabled=true]{opacity:.4;cursor:not-allowed}
 .overall-chart{margin-bottom:20px}
 .overall-chart .chart-content{justify-content:center}
 .overall-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}

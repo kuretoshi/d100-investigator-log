@@ -1,7 +1,7 @@
 import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
-import { groupCCfoliaRolls, matchCCfoliaSpeaker, prepareCCfoliaImport, readCCfoliaFile } from './ccfolia.mjs';
+import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile } from './ccfolia.mjs';
 import { prepareExcelImport, readExcelMemo, readMemoRows, readPastedExcel } from './excel-rolls.mjs';
 
 const KEY = 'd100-investigator-log-v1';
@@ -1025,9 +1025,19 @@ function openCCfoliaImport(previous = {}) {
   let file = previous.file;
   let loading = false;
   openModal('ココフォリアのログを読み込む', `
-    <div class="field"><label for="ccfolia-file">ログファイル</label>
+    <details class="field ccfolia-room"${previous.roomUrl ? ' open' : ''}>
+      <summary>ルームURLから開く</summary>
+      <label for="ccfolia-room-url">ココフォリアのルームURL</label>
+      <div class="check-select">
+        <input class="control" id="ccfolia-room-url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+          placeholder="https://ccfolia.com/rooms/…" aria-describedby="ccfolia-room-help" value="${esc(previous.roomUrl)}">
+        <a class="button secondary" id="ccfolia-room-link" target="_blank" rel="noopener noreferrer" aria-disabled="true">ルームを開く</a>
+      </div>
+      <p class="form-help" id="ccfolia-room-help">開いたルームのチャットメニューで「ログ出力」または「全ログ出力」を選び、保存したファイルをここで読み込みます。</p>
+    </details>
+    <div class="field" id="ccfolia-file-field"><label for="ccfolia-file">ログファイル</label>
       <input class="control" id="ccfolia-file" type="file" accept=".html,.htm,.json,.zip,text/html,application/json,application/zip" autofocus>
-      <p class="form-help" id="ccfolia-file-status" role="status">ココフォリアで出力したHTML・JSON・ZIPを選んでください。</p>
+      <p class="form-help" id="ccfolia-file-status" role="status">出力したHTML・JSON・ZIPを選ぶか、ここにドロップしてください。</p>
     </div>
     <div class="field"><label for="ccfolia-scenario">シナリオ名</label><select id="ccfolia-scenario" name="scenario">
       ${data.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === selected ? ' selected' : ''}>${esc(s.name)}${s.date ? ' · ' + esc(s.date) : ''}</option>`).join('')}
@@ -1062,7 +1072,7 @@ function openCCfoliaImport(previous = {}) {
         ? 'このタブに取り込める1D100のロールがありません。' : 'セッション日を入力してください。'));
       return;
     }
-    const saved = { log, file, selection, url: fields.get('url') };
+    const saved = { log, file, selection, url: fields.get('url'), roomUrl: parseCCfoliaRoomUrl(roomUrl.value) };
     loading = true;
     input.disabled = submit.disabled = true;
     sheetStatus.textContent = 'シートを読み込んでいます…';
@@ -1080,6 +1090,9 @@ function openCCfoliaImport(previous = {}) {
   const modal = $('#modal');
   const form = $('#modal-form');
   const input = $('#ccfolia-file', form);
+  const fileField = $('#ccfolia-file-field', form);
+  const roomUrl = $('#ccfolia-room-url', form);
+  const roomLink = $('#ccfolia-room-link', form);
   const scenario = $('#ccfolia-scenario', form);
   const name = $('#ccfolia-scenario-name', form);
   const tabs = $('#ccfolia-tab', form);
@@ -1101,8 +1114,15 @@ function openCCfoliaImport(previous = {}) {
     updateScenario();
   };
   scenario.addEventListener('change', updateScenario);
-  input.addEventListener('change', async () => {
-    const selectedFile = input.files?.[0];
+  const updateRoomLink = () => {
+    const url = parseCCfoliaRoomUrl(roomUrl.value);
+    if (url) roomLink.href = url;
+    else roomLink.removeAttribute('href');
+    roomLink.setAttribute('aria-disabled', String(!url));
+  };
+  roomUrl.addEventListener('input', updateRoomLink);
+  updateRoomLink();
+  const loadFile = async selectedFile => {
     if (!selectedFile || loading) return;
     file = selectedFile;
     log = undefined;
@@ -1120,6 +1140,22 @@ function openCCfoliaImport(previous = {}) {
       fileStatus.textContent = file.name;
       showError(error);
     }
+  };
+  input.addEventListener('change', () => loadFile(input.files?.[0]));
+  fileField.addEventListener('dragover', event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  });
+  fileField.addEventListener('drop', event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    if (loading) return;
+    const files = event.dataTransfer.files;
+    if (files.length !== 1) {
+      showError(new Error('ログファイルを1つ選んでください。'));
+      return;
+    }
+    input.files = files;
+    loadFile(files[0]);
   });
   if (log) fileStatus.textContent = `${file.name} · ${fmt(log.tabs.size)}タブ`;
   updateTabs(previous.selection?.tab);
