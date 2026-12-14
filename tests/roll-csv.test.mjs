@@ -61,6 +61,25 @@ test('CSVから既存データに追記し、時刻・改行・判定区分・�
   assert.equal(prepareRollCSVImport(csv, data, makeId()).duplicates, 4);
 });
 
+test('7版のレギュラー成功と6版の通常成功をそれぞれ書き出し、旧表記のCSVも取り込める', () => {
+  const data = fixture();
+  const scenario = data.scenarios[0];
+  const seventh = { ...data.rolls[0], value: 40, difficulty: 'regular' };
+  const sixth = {
+    ...seventh, id: 'sixth-roll', characterId: 'sixth-character', edition: '6th', difficulty: undefined, mode: 'cc',
+  };
+  scenario.characters.push({ ...scenario.characters[0], id: sixth.characterId, edition: '6th' });
+  const rolls = [seventh, sixth];
+  const csv = exportRollCSV(scenario, rolls, rolls);
+  assert.ok(csv.includes('"40","レギュラー成功"'));
+  assert.ok(csv.includes('"40","通常成功"'));
+  const legacy = csv.replace('"レギュラー成功"', '"通常成功"');
+  for (const file of [csv, legacy]) {
+    const restored = prepareRollCSVImport(file, empty(), makeId());
+    assert.deepEqual(restored.data.rolls.map(roll => classifyRecord(roll)), ['regular', 'regular']);
+  }
+});
+
 test('プッシュのみの新しいCSVも読み込め、初回を後から含めても重複しない', () => {
   const data = fixture();
   const [first, push] = data.rolls;

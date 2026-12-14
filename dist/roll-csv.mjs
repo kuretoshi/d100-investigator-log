@@ -1,6 +1,6 @@
 import {
-  ALL_RESULTS, ATTRIBUTES, DIFFICULTIES, ROLL_SOURCES, canPushRoll, classifyRecord,
-  editionOf, maxTarget, usesFixedThreshold, validateBackup, validValue,
+  ATTRIBUTES, DIFFICULTIES, ROLL_SOURCES, canPushRoll, classifyRecord,
+  editionOf, maxTarget, resultForEdition, usesFixedThreshold, validateBackup, validValue,
 } from './rules.mjs';
 
 const BASE_COLUMNS = ['シナリオ', '探索者', '日時', '技能・能力値', '記録時の値', '出目', '結果', 'メモ', '入力方法'];
@@ -9,7 +9,6 @@ const COLUMNS = [...BASE_COLUMNS, '版', '6版の判定方式', '必要難易度
 const LEGACY_FORMULA = /^\s*[=+@\-\t\r]/;
 const FORMULA = /^\s*[=+@\-\t\r\n＝＋－＠]/;
 const DIFFICULTY_KEYS = new Map(Object.entries(DIFFICULTIES).map(([key, label]) => [label, key]));
-const RESULT_LABELS = new Map(ALL_RESULTS.map(({ key, label }) => [key, label]));
 const SOURCE_KEYS = new Map(Object.entries(ROLL_SOURCES).map(([key, label]) => [label, key]));
 const DEFAULT_CHECK = '目星';
 
@@ -28,7 +27,7 @@ export function exportRollCSV(scenario, rolls, scenarioRolls) {
     const { id, scenarioId, characterId, at, kind, noPush, pushOf } = roll;
     return [
       scenario.name, names.get(characterId), new Date(at).toLocaleString('ja-JP'), roll.checkName,
-      roll.target, roll.value, RESULT_LABELS.get(classifyRecord(roll)), roll.note,
+      roll.target, roll.value, resultForEdition(classifyRecord(roll), edition).label, roll.note,
       ROLL_SOURCES[roll.source], edition === '6th' ? '6版' : '7版',
       edition === '6th' && usesMode ? (roll.mode ?? 'cc').toUpperCase() : '',
       edition === '7th' && usesMode ? DIFFICULTIES[roll.difficulty ?? 'regular'] : '',

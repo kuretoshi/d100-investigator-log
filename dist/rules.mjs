@@ -2,14 +2,16 @@ export const RESULTS = [
   { key: 'critical', label: '決定的成功', english: 'CRITICAL', color: '#f0cf86', short: '決定的' },
   { key: 'extreme', label: 'イクストリーム成功', english: 'EXTREME', color: '#94c6b8', short: 'イクストリーム' },
   { key: 'hard', label: 'ハード成功', english: 'HARD', color: '#95b4db', short: 'ハード' },
-  { key: 'regular', label: '通常成功', english: 'REGULAR', color: '#b2bdc7', short: '通常' },
+  { key: 'regular', label: 'レギュラー成功', english: 'REGULAR', color: '#b2bdc7', short: 'レギュラー' },
   { key: 'failure', label: '失敗', english: 'FAILURE', color: '#a095b1', short: '失敗' },
   { key: 'fumble', label: '致命的失敗', english: 'FUMBLE', color: '#e19793', short: '致命的' },
 ];
 const SPECIAL = { key: 'special', label: 'スペシャル成功', color: '#abbf91', short: 'スペシャル' };
-export const ALL_RESULTS = [RESULTS[0], SPECIAL, ...RESULTS.slice(1)];
+export const ALL_RESULTS = [RESULTS[0], SPECIAL, ...RESULTS.slice(1)].map(result =>
+  result.key === 'regular' ? { ...result, label: 'レギュラー成功／通常成功' } : result);
 export const ROLL_SOURCES = { manual: '手入力', digital: 'アプリ', ccfolia: 'ココフォリア', excel: 'Excelメモ' };
-const SIX_RESULTS = ALL_RESULTS.filter(result => !['extreme', 'hard'].includes(result.key));
+const SIX_RESULTS = ALL_RESULTS.filter(result => !['extreme', 'hard'].includes(result.key)).map(result =>
+  result.key === 'regular' ? { ...result, label: '通常成功', short: '通常' } : result);
 export const EDITIONS = ['6th', '7th'];
 export const SIX_MODES = ['cc', 'ccb'];
 export const editionOf = entry => entry?.edition ?? '7th';
@@ -25,6 +27,9 @@ export function resultsForEdition(edition) {
   if (edition === '6th') return SIX_RESULTS;
   if (edition === 'mixed') return ALL_RESULTS;
   return RESULTS;
+}
+export function resultForEdition(key, edition = '7th') {
+  return resultsForEdition(edition).find(result => result.key === key);
 }
 
 export function combinedEdition(entries) {

@@ -1,4 +1,4 @@
-import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
+import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultForEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
@@ -15,7 +15,6 @@ const today = () => { const now = new Date(); return `${now.getFullYear()}-${Str
 const pct = (count, total) => total ? (count / total * 100).toFixed(1) : '0.0';
 const fmt = number => new Intl.NumberFormat('ja-JP').format(number);
 const dateLabel = value => value ? value.replaceAll('-', '.') : '日付未設定';
-const resultFor = key => ALL_RESULTS.find(result => result.key === key);
 const editionLabel = edition => ({ '6th': '6版', '7th': '7版', mixed: '6版・7版' }[edition]);
 const attributeMultipliers = [1, 2, 3, 4, 5];
 const difficultyOf = roll => roll?.difficulty ?? 'regular';
@@ -49,7 +48,7 @@ const iconPaths = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${iconPaths[name] ?? iconPaths.info}</svg>`;
 const btn = (action, label, glyph = '', classes = '', data = '') => `<button type="button" class="button ${classes}" data-action="${action}" ${data}>${glyph ? icon(glyph) : ''}${label}</button>`;
 const iconBtn = (action, label, glyph, data = '', small = false) => `<button type="button" class="icon-btn ${small ? 'small' : ''}" data-action="${action}" aria-label="${esc(label)}" title="${esc(label)}" ${data}>${icon(glyph)}</button>`;
-const badge = key => { const r = resultFor(key); return `<span class="result-badge" style="--result-color:${r.color}">${r.label}</span>`; };
+const badge = (key, edition) => { const r = resultForEdition(key, edition); return `<span class="result-badge" style="--result-color:${r.color}">${r.label}</span>`; };
 const avatar = name => `<span class="avatar" aria-hidden="true">${esc([...name][0] || '?')}</span>`;
 
 function initialData() { return { version: 1, scenarios: [{ id: id(), name: 'はじめてのシナリオ', date: today(), note: '', characters: [] }], rolls: [] }; }
@@ -410,7 +409,7 @@ function renderTable(rolls, full = false) {
   return `<div class="table-wrap"><table><thead><tr><th>記録日時</th><th>探索者</th><th>技能・能力値</th><th>出目</th><th>判定結果</th><th><span class="tiny">操作</span></th></tr></thead><tbody>${rolls.map(r => {
     const char = s.characters.find(c => c.id === r.characterId);
     const edition = editionOf(r);
-    const result = resultFor(classifyRecord(r));
+    const result = resultForEdition(classifyRecord(r), edition);
     const fixedThreshold = usesFixedThreshold(edition, r.kind);
     const targetSummary = fixedThreshold ? `${r.target}以下 · ${editionLabel(edition)}`
       : edition === '6th' ? `${r.target} / ${Math.floor(r.target / 5)} · 6版 ${(r.mode ?? 'cc').toUpperCase()}`
@@ -424,7 +423,7 @@ function renderTable(rolls, full = false) {
       : pushedIds.has(r.id) ? '<div class="cell-sub">プッシュ記録あり</div>' : '';
     const difficulty = edition === '7th' && !fixedThreshold ? `<div class="cell-sub">必要難易度 ${DIFFICULTIES[difficultyOf(r)]}</div>` : '';
     const reason = r.pushReason ? `<div class="cell-sub" title="${esc(r.pushReason)}">理由：${esc(r.pushReason)}</div>` : '';
-    return `<tr><td><span class="mono">${when.toLocaleTimeString('ja-JP', { hour:'2-digit', minute:'2-digit' })}</span><div class="cell-sub mono">${when.toLocaleDateString('ja-JP', { month:'2-digit',day:'2-digit' })}</div></td><td><div class="character-cell">${avatar(char?.name ?? '?')}<span>${esc(char?.name ?? '不明')}</span></div></td><td><div class="check-name">${esc(r.checkName)}</div><div class="check-target mono">${targetSummary}</div>${difficulty}${reason}${r.note ? `<div class="cell-sub" title="${esc(r.note)}">${esc(r.note)}</div>` : ''}</td><td><span class="roll-number" style="--result-color:${result.color}">${String(r.value).padStart(2,'0')}</span><div class="cell-sub">${ROLL_SOURCES[r.source] ?? ROLL_SOURCES.manual}</div></td><td>${badge(result.key)}${attempt}</td><td><div class="row-actions">${pushAction}${iconBtn('edit-roll', `${r.checkName}の出目${r.value}を編集`, 'edit', `data-id="${esc(r.id)}"`, true)}${iconBtn('delete-roll', `${r.checkName}の出目${r.value}を削除`, 'trash', `data-id="${esc(r.id)}"`, true)}</div></td></tr>`;
+    return `<tr><td><span class="mono">${when.toLocaleTimeString('ja-JP', { hour:'2-digit', minute:'2-digit' })}</span><div class="cell-sub mono">${when.toLocaleDateString('ja-JP', { month:'2-digit',day:'2-digit' })}</div></td><td><div class="character-cell">${avatar(char?.name ?? '?')}<span>${esc(char?.name ?? '不明')}</span></div></td><td><div class="check-name">${esc(r.checkName)}</div><div class="check-target mono">${targetSummary}</div>${difficulty}${reason}${r.note ? `<div class="cell-sub" title="${esc(r.note)}">${esc(r.note)}</div>` : ''}</td><td><span class="roll-number" style="--result-color:${result.color}">${String(r.value).padStart(2,'0')}</span><div class="cell-sub">${ROLL_SOURCES[r.source] ?? ROLL_SOURCES.manual}</div></td><td>${badge(result.key, edition)}${attempt}</td><td><div class="row-actions">${pushAction}${iconBtn('edit-roll', `${r.checkName}の出目${r.value}を編集`, 'edit', `data-id="${esc(r.id)}"`, true)}${iconBtn('delete-roll', `${r.checkName}の出目${r.value}を削除`, 'trash', `data-id="${esc(r.id)}"`, true)}</div></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function filteredRolls() {
@@ -473,7 +472,7 @@ function updatePreview() {
   const sixControls = $('#six-roll-controls');
   if (sixControls) sixControls.hidden = fixedThreshold;
   const valid = input.value !== '' && Number.isInteger(Number(input.value)) && Number(input.value) >= 1 && Number(input.value) <= 100;
-  $('#result-preview').innerHTML = valid ? `${badge(classify(Number(input.value), target, edition, sixMode, rollDifficulty, check.kind))}<span class="muted">${Number(input.value)} / ${edition === '7th' && !fixedThreshold ? difficultyTarget(target, rollDifficulty) : target}</span>` : `<span class="blank-preview">${input.value !== '' ? '出目は1〜100の整数で入力してください' : '出目を入力すると、ここに判定結果を表示'}</span>`;
+  $('#result-preview').innerHTML = valid ? `${badge(classify(Number(input.value), target, edition, sixMode, rollDifficulty, check.kind), edition)}<span class="muted">${Number(input.value)} / ${edition === '7th' && !fixedThreshold ? difficultyTarget(target, rollDifficulty) : target}</span>` : `<span class="blank-preview">${input.value !== '' ? '出目は1〜100の整数で入力してください' : '出目を入力すると、ここに判定結果を表示'}</span>`;
 }
 
 function updateRollSettings() {
@@ -1005,7 +1004,7 @@ function openExcelReview(previous, imported) {
     ${imported.added && imported.newCharacter ? `<p class="form-help">${url ? 'いあきゃらのシートから探索者を登録します。'
       : '探索者を登録します。能力値・技能値はメモから分かる範囲で設定します。'}</p>` : ''}
     ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
-      `<div class="rule-row">${badge(classifyRecord(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
+      `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
   `, `<button type="button" id="excel-back" class="button">条件を変更</button>
     <button type="submit" class="button primary"${imported.added ? '' : ' disabled'}>${icon('check')}ロールを追加</button>`,
     () => applyRollImport(imported, revision));
@@ -1185,7 +1184,7 @@ function openCCfoliaReview(saved, sheet, speakers) {
         ${imported.sheetValues ? `<p class="form-help">${fmt(imported.sheetValues)}件はシートの現在値で判定します。</p>` : ''}
         ${imported.missingTime ? `<p class="form-help">日時のない${fmt(imported.missingTime)}件は ${esc(selection.date)} にログの順番で記録します。</p>` : ''}
         ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
-          `<div class="rule-row">${badge(classifyRecord(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}`;
+          `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}`;
     } catch (error) {
       showError(error);
     }
@@ -1235,7 +1234,7 @@ function recordRoll(form) {
   lastSubmit = Date.now();
   data.rolls.push(roll);
   save(); rollSource = 'manual'; render(); $('#roll-value')?.focus();
-  toast(`${dieLabel(value)} · ${resultFor(key).label} を記録しました`, () => {
+  toast(`${dieLabel(value)} · ${resultForEdition(key, edition).label} を記録しました`, () => {
     data.rolls = data.rolls.filter(r => r.id !== roll.id && r.pushOf !== roll.id);
     save(); render(); toast('記録を取り消しました');
   }, canPushRoll(roll) ? roll.id : undefined);
