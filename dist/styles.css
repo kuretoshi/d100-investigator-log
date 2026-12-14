@@ -28,21 +28,24 @@
 .ccfolia-tabs .ccfolia-tab-option[hidden]{display:none}
 .overall-chart{margin-bottom:20px}
 .overall-chart .chart-content{justify-content:center}
-.overall-heading{flex-wrap:wrap}
-.page-heading-actions{display:flex;align-items:center;gap:8px}
+.dashboard-heading,.overall-heading{flex-wrap:wrap}
+.page-heading-actions,.screenshot-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .overall-editions button{white-space:nowrap}
 .overall-editions button span{margin-left:.3em;font-size:.75em}
 .scenario-link small{flex-shrink:0;margin-left:auto;font-size:.65rem;color:var(--muted)}
 .scenario-editions{display:flex;align-items:center;gap:12px;margin-bottom:18px;color:var(--muted);font-size:.8rem}
 .scenario-editions .segmented button{min-height:44px;min-width:64px;font-size:.8rem}
 .overall-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
-.overall-table table{min-width:0}
-.overall-table th[scope=row]{text-align:left;color:var(--text);background:none;font-size:.875rem;font-weight:600;overflow-wrap:anywhere}
-.overall-table th:not(:first-child),.overall-table td{text-align:right;white-space:nowrap}
+.overall-table table{min-width:0;table-layout:fixed}
+.overall-table th,.overall-table td{padding-inline:clamp(.35rem,1.3vw,1rem)}
+.overall-table th:first-child{white-space:normal;overflow-wrap:anywhere}
+.overall-table th[scope=row]{text-align:left;color:var(--text);background:none;font-size:.875rem;font-weight:600;line-height:1.45}
+.overall-table th:not(:first-child),.overall-table td{text-align:right}
+.overall-table th:not(:first-child){width:6rem}
 .overall-table .panel-head{margin-bottom:.75rem}
 .overall-empty{padding:1rem 1.25rem;color:var(--muted)}
 @media(max-width:1000px){.overall-breakdown{grid-template-columns:1fr}}
-@media(max-width:440px){.overall-table th,.overall-table td{padding-inline:.65rem}}
+@media(max-width:440px){.overall-table th:not(:first-child){width:4.25rem}}
 .current-values{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px;color:#b7c5c5;font-size:.875rem}
 .current-values strong{color:#e3e9e3}
 .check-picker{flex:1;min-width:0}

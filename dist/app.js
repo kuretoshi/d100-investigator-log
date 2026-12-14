@@ -186,7 +186,7 @@ function render() {
       ${demoMode ? `<div class="demo-banner"><span>サンプルの記録を表示しています。あなたのデータは変更されません。</span>${btn('exit-demo', '自分の出目帳に戻る', '', 'small')}</div>` : ''}
       ${storageError ? `<div class="storage-warning" role="alert">${unreadable ? '保存データを読み込めませんでした。元データは「データの管理」から書き出せます。' : 'この端末に保存できていません。ページを閉じる前に「データの管理」でバックアップを書き出してください。'}</div>` : ''}
       ${summaryView ? renderOverallSummary(edition) : `
-      <section class="page-heading"><div><div class="eyebrow">INVESTIGATOR’S FIELD NOTES</div><h1>${view === 'dashboard' ? '探索の記録' : view === 'history' ? 'ロール履歴' : '探索者の手帳'}</h1><p>${view === 'dashboard' ? '偶然の一投を、物語の記録に。' : view === 'history' ? 'あの瞬間の出目を、いつでも振り返る。' : '能力と技能を登録して、次の探索へ。'}</p></div><div class="page-heading-actions">${view === 'dashboard' ? screenshotButton() : ''}${btn(view === 'characters' ? 'new-character' : 'new-scenario', `<span class="button-label">${view === 'characters' ? '探索者を追加' : 'シナリオを追加'}</span>`, 'plus', '')}</div></section>
+      <section class="page-heading${view === 'dashboard' ? ' dashboard-heading' : ''}"><div><div class="eyebrow">INVESTIGATOR’S FIELD NOTES</div><h1>${view === 'dashboard' ? '探索の記録' : view === 'history' ? 'ロール履歴' : '探索者の手帳'}</h1><p>${view === 'dashboard' ? '偶然の一投を、物語の記録に。' : view === 'history' ? 'あの瞬間の出目を、いつでも振り返る。' : '能力と技能を登録して、次の探索へ。'}</p></div><div class="page-heading-actions">${view === 'dashboard' ? screenshotButtons() : ''}${btn(view === 'characters' ? 'new-character' : 'new-scenario', `<span class="button-label">${view === 'characters' ? '探索者を追加' : 'シナリオを追加'}</span>`, 'plus', '')}</div></section>
       <section class="scenario-strip" aria-label="現在のシナリオ"><div class="scenario-emblem">${icon('book')}</div><div class="scenario-text"><h2>${esc(s.name)}</h2><div class="scenario-meta"><span>${icon('calendar')}${dateLabel(s.date)}</span><span>${icon('users')}${members.length}人の探索者</span>${s.note ? `<span title="${esc(s.note)}">${esc(s.note.length > 24 ? s.note.slice(0,24) + '…' : s.note)}</span>` : ''}</div></div><span class="tag">${fmt(scenarioRollCount)} ROLLS</span>${iconBtn('edit-scenario', 'シナリオを編集', 'edit')}</section>
         ${combinedEdition(s.characters) === 'mixed' ? renderScenarioEditions() : ''}
         ${view === 'characters' ? renderCharacters() : `${characterSwitch()}${view === 'dashboard' ? renderDashboard(scopedSummary()) : renderHistoryPage()}`}
@@ -225,9 +225,12 @@ function renderStats(stat, edition) {
       <div class="stat-value"><strong>${fmt(stat.counts[result.key])}</strong><span>回</span></div>
       <div class="stat-rate">${pct(stat.counts[result.key], stat.total)}<small>%</small><span>出現率</span></div></div>`).join('')}</section>`;
 }
-function screenshotButton() {
-  return btn('save-screenshot', 'PNG保存', 'download', 'small',
-    `aria-label="スクリーンショットを保存" title="スクリーンショットをPNGで保存" ${capturing ? 'disabled' : ''}`);
+function screenshotButtons() {
+  const disabled = capturing ? 'disabled' : '';
+  return `<div class="screenshot-actions" data-html2canvas-ignore>
+    ${btn('save-screenshot', 'PNG保存', 'download', 'small', `aria-label="スクリーンショットを保存" title="スクリーンショットをPNGで保存" ${disabled}`)}
+    ${btn('copy-screenshot', '画像をコピー', 'copy', 'small', `title="スクリーンショットをクリップボードにコピー" ${disabled}`)}
+  </div>`;
 }
 function renderOverallSummary(edition) {
   const { stat, counts, scenarios, characters } = summarizeOverall(data, edition);
@@ -235,7 +238,7 @@ function renderOverallSummary(edition) {
       <p>${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者</p></div>
     <div class="page-heading-actions"><div class="segmented overall-editions" role="group" aria-label="全体集計の版">
       ${['6th', '7th'].map(key => `<button type="button" class="${key === edition ? 'active' : ''}" data-action="overall-edition" data-edition="${key}" aria-pressed="${key === edition}">${editionLabel(key)} <span>${fmt(counts[key])}件</span></button>`).join('')}
-    </div>${screenshotButton()}</div></section>
+    </div>${screenshotButtons()}</div></section>
     ${renderStats(stat, edition)}
     <div class="overall-chart">${renderChart(stat, edition)}</div>
     <div class="overall-breakdown">
@@ -839,34 +842,54 @@ function download(content, filename, type) {
   const url=URL.createObjectURL(new Blob([content],{type}));
   const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-async function saveScreenshot(button) {
+async function captureScreenshot(panel) {
+  await import('./vendor/html2canvas-pro.min.js');
+  if (!panel.isConnected) throw new Error('画面が切り替わりました。');
+  const { width, height } = panel.getBoundingClientRect();
+  const canvas = await globalThis.html2canvas(panel, {
+    backgroundColor: getComputedStyle(document.body).backgroundColor,
+    scale: Math.min(2, 8192 / Math.max(width, height), Math.sqrt(12_000_000 / (width * height))),
+    ignoreElements: element => element.classList.contains('menu-toggle'),
+  });
+  try {
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!png) throw new Error('PNGを作成できませんでした。');
+    return png;
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+async function exportScreenshot(button) {
   if (capturing) return;
+  const copy = button.dataset.action === 'copy-screenshot';
+  if (copy && (!navigator.clipboard?.write || typeof ClipboardItem !== 'function' || ClipboardItem.supports?.('image/png') === false)) {
+    toast('このブラウザでは画像をコピーできません。「PNG保存」を使ってください。');
+    return;
+  }
   const panel = button.closest('main');
   const label = view === 'summary' ? '全体集計' : 'ダッシュボード';
   const edition = view === 'summary' ? activeOverallEdition() : scenarioEdition;
-  const name = `D100-${label}-${editionLabel(edition)}-${today()}.png`;
-  capturing = button.disabled = true;
+  capturing = true;
+  for (const control of $$('.screenshot-actions button')) control.disabled = true;
   toast('スクリーンショットを作成しています…');
+  const png = captureScreenshot(panel);
   try {
-    await import('./vendor/html2canvas-pro.min.js');
-    if (!panel.isConnected) throw new Error('画面が切り替わりました。');
-    const { width, height } = panel.getBoundingClientRect();
-    const canvas = await globalThis.html2canvas(panel, {
-      backgroundColor: getComputedStyle(document.body).backgroundColor,
-      scale: Math.min(2, 8192 / Math.max(width, height), Math.sqrt(12_000_000 / (width * height))),
-      ignoreElements: element => element === button || element.classList.contains('menu-toggle'),
-    });
-    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    canvas.width = canvas.height = 0;
-    if (!png) throw new Error('PNGを作成できませんでした。');
-    download(png, name, 'image/png');
-    toast('スクリーンショットを書き出しました');
+    if (copy) {
+      // Safari requires the clipboard write to start during the original click.
+      const write = navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      await Promise.all([write, png]);
+      toast('画像をクリップボードにコピーしました');
+    } else {
+      download(await png, `D100-${label}-${editionLabel(edition)}-${today()}.png`, 'image/png');
+      toast('スクリーンショットを書き出しました');
+    }
   } catch {
-    toast('スクリーンショットを保存できませんでした。もう一度お試しください。');
+    toast(copy ? '画像をコピーできませんでした。「PNG保存」も使えます。'
+      : 'スクリーンショットを保存できませんでした。もう一度お試しください。');
   } finally {
+    await png.catch(() => {});
     capturing = false;
-    const activeButton = $('[data-action="save-screenshot"]');
-    if (activeButton) activeButton.disabled = false;
+    for (const control of $$('.screenshot-actions button')) control.disabled = false;
   }
 }
 function exportJSON() { download(JSON.stringify({...data,exportedAt:new Date().toISOString()},null,2),`D100-backup-${today()}.json`,'application/json;charset=utf-8');toast('バックアップを書き出しました'); }
@@ -1456,7 +1479,8 @@ document.addEventListener('click',event=>{
     case 'import-excel':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}openExcelImport();break;
     case 'import-ccfolia':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}openCCfoliaImport();break;
     case 'copy-character':copyCharacterModal();break;
-    case 'save-screenshot':saveScreenshot(target);break;
+    case 'save-screenshot':
+    case 'copy-screenshot':exportScreenshot(target);break;
     case 'do-copy-character':{const c=data.scenarios.flatMap(s=>s.characters).find(c=>c.id===targetId);if(c){const copy={...clone(c),id:id()};currentScenario().characters.push(copy);characterId=copy.id;save();closeModal();render();toast(`${copy.name}をコピーしました`);}break;}
     case 'delete-scenario':{const s=currentScenario();const count=scopedRolls(data,s.id).length;confirmAction('シナリオを削除',`<p class="info-text">「${esc(s.name)}」と、${s.characters.length}人の探索者、${count}件の記録を削除します。</p><div class="notice">削除後は元に戻せません。必要なら先にバックアップを書き出してください。</div>`,'このシナリオを削除',()=>{data.scenarios=data.scenarios.filter(item=>item.id!==s.id);data.rolls=data.rolls.filter(r=>r.scenarioId!==s.id);if(!data.scenarios.length)data.scenarios=initialData().scenarios;scenarioId=data.scenarios[0].id;characterId='*';save();render();toast('シナリオを削除しました');});break;}
     case 'delete-character':{const s=currentScenario();const c=s.characters.find(c=>c.id===targetId);if(!c)break;confirmAction('探索者を削除',`<p class="info-text">「${esc(c.name)}」と、このシナリオでの${scopedRolls(data,s.id,c.id).length}件の記録を削除します。ほかのシナリオの探索者には影響しません。</p><div class="notice">削除後は元に戻せません。</div>`,'探索者と記録を削除',()=>{s.characters=s.characters.filter(c=>c.id!==targetId);data.rolls=data.rolls.filter(r=>r.characterId!==targetId);characterId=s.characters[0]?.id??'*';save();render();toast('探索者を削除しました');});break;}
