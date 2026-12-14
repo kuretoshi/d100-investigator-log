@@ -31,6 +31,9 @@
 .overall-heading{flex-wrap:wrap}
 .overall-editions button{white-space:nowrap}
 .overall-editions button span{margin-left:.3em;font-size:.75em}
+.scenario-link small{flex-shrink:0;margin-left:auto;font-size:.65rem;color:var(--muted)}
+.scenario-editions{display:flex;align-items:center;gap:12px;margin-bottom:18px;color:var(--muted);font-size:.8rem}
+.scenario-editions .segmented button{min-height:44px;min-width:64px;font-size:.8rem}
 .overall-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
 .overall-table table{min-width:0}
 .overall-table th[scope=row]{text-align:left;color:var(--text);background:none;font-size:.875rem;font-weight:600;overflow-wrap:anywhere}

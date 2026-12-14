@@ -155,8 +155,10 @@ export function summarize(rolls, edition = combinedEdition(rolls)) {
   const successes = total - counts.failure - counts.fumble;
   return { results, counts, total, successes, pushTotal, pushSuccesses, successRate: total ? successes / total * 100 : 0, average: total ? totalValue / total : null };
 }
-export function scopedRolls(data, scenarioId, characterId = '*') {
-  return data.rolls.filter(r => r.scenarioId === scenarioId && (characterId === '*' || r.characterId === characterId));
+export function scopedRolls(data, scenarioId, characterId = '*', edition) {
+  return data.rolls.filter(r => r.scenarioId === scenarioId
+    && (characterId === '*' || r.characterId === characterId)
+    && (edition === undefined || editionOf(r) === edition));
 }
 export function summarizeOverall(data, edition) {
   const counts = { '6th': 0, '7th': 0 };

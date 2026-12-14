@@ -1,4 +1,4 @@
-import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultForEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
+import { ATTRIBUTES, EDITIONS, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultForEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupSelectedCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
@@ -61,6 +61,7 @@ let selection = {};
 try { selection = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') ?? {}; } catch {}
 let scenarioId = data.scenarios.some(s => s.id === selection.scenarioId) ? selection.scenarioId : data.scenarios[0].id;
 let characterId = selection.characterId ?? data.scenarios[0].characters[0]?.id ?? '*';
+let scenarioEdition = selection.scenarioEdition;
 let view = 'dashboard';
 let overallEdition;
 let chartMode = 'actual';
@@ -83,19 +84,19 @@ let lastSubmit = 0;
 
 function currentScenario() { return data.scenarios.find(s => s.id === scenarioId) ?? data.scenarios[0]; }
 function currentCharacter() { return currentScenario().characters.find(c => c.id === characterId); }
-function currentRolls() { return scopedRolls(data, scenarioId, characterId); }
-function scopeEdition() {
-  const character = currentCharacter();
-  return character ? editionOf(character) : combinedEdition(currentScenario().characters);
+function currentRolls() { return scopedRolls(data, scenarioId, characterId, scenarioEdition); }
+function scenarioMembers() { return currentScenario().characters.filter(c => editionOf(c) === scenarioEdition); }
+function scenarioLabel(scenario) {
+  return scenario.characters.length ? `${scenario.name} · ${editionLabel(combinedEdition(scenario.characters))}` : scenario.name;
 }
 function targetFor(check, edition) {
   return edition === '6th' && check.kind === '能力値' ? check.value * attributeMultiplier : check.value;
 }
-function scopedSummary() { return summarize(currentRolls(), scopeEdition()); }
+function scopedSummary() { return summarize(currentRolls(), scenarioEdition); }
 function activeOverallEdition() {
   if (overallEdition) return overallEdition;
   if (data.rolls.length) return data.rolls.some(roll => editionOf(roll) === '7th') ? '7th' : '6th';
-  return scopeEdition() === '6th' ? '6th' : '7th';
+  return scenarioEdition;
 }
 function checks(character) {
   if (!character) return [];
@@ -107,7 +108,11 @@ function checks(character) {
   ];
 }
 function currentCheck() { const all = checks(currentCharacter()); return all.find(c => c.id === checkId) ?? all[0]; }
-function saveSelection() { if (demoMode) return; try { localStorage.setItem(UI_KEY, JSON.stringify({ scenarioId, characterId, sixMode, attributeMultiplier })); } catch {} }
+function saveSelection() {
+  if (demoMode) return;
+  normaliseSelection();
+  try { localStorage.setItem(UI_KEY, JSON.stringify({ scenarioId, characterId, scenarioEdition, sixMode, attributeMultiplier })); } catch {}
+}
 function save() {
   renderedRevision++;
   if (demoMode) return true;
@@ -122,19 +127,37 @@ function toast(message, undo, pushId) {
   $('#toast').innerHTML = `<span>${esc(message)}</span>${pushId ? `<button type="button" data-action="push-roll" data-id="${esc(pushId)}">プッシュ</button>` : ''}${undo ? '<button type="button" data-action="undo">元に戻す</button>' : ''}`;
   $('#toast').classList.add('show'); toastTimer = setTimeout(() => { $('#toast').classList.remove('show'); undoAction = null; }, pushId ? 15000 : undo ? 10000 : 4000);
 }
+function resetScopeFilters() {
+  checkId = '';
+  rollDifficulty = 'regular';
+  page = 0;
+  filters = { query: '', result: '', check: '', attempt: '' };
+}
 function changeScenario(next) {
   if (view === 'summary') view = 'dashboard';
-  scenarioId = next; characterId = currentScenario().characters[0]?.id ?? '*'; checkId = ''; rollDifficulty = 'regular'; page = 0; filters = { query: '', result: '', check: '', attempt: '' }; saveSelection(); render();
+  scenarioId = next;
+  characterId = currentScenario().characters[0]?.id ?? '*';
+  resetScopeFilters();
+  saveSelection();
+  render();
 }
 function normaliseSelection() {
   if (!data.scenarios.some(s => s.id === scenarioId)) scenarioId = data.scenarios[0].id;
-  if (characterId !== '*' && !currentCharacter()) characterId = currentScenario().characters[0]?.id ?? '*';
+  const scenario = currentScenario();
+  const character = currentCharacter();
+  const edition = combinedEdition(scenario.characters);
+  if (character) scenarioEdition = editionOf(character);
+  else if (edition !== 'mixed') scenarioEdition = edition;
+  else if (!EDITIONS.includes(scenarioEdition)) scenarioEdition = '7th';
+  if (characterId !== '*' && !character) characterId = scenarioMembers()[0]?.id ?? '*';
 }
 function render() {
   normaliseSelection();
   const s = currentScenario();
   const summaryView = view === 'summary';
-  const edition = summaryView ? activeOverallEdition() : scopeEdition();
+  const edition = summaryView ? activeOverallEdition() : scenarioEdition;
+  const members = scenarioMembers();
+  const scenarioRollCount = scopedRolls(data, s.id, '*', scenarioEdition).length;
   $('#app').innerHTML = `<div class="shell">
     <div class="mobile-overlay" data-action="close-menu"></div>
     <aside class="sidebar" aria-label="メインメニュー">
@@ -142,11 +165,11 @@ function render() {
       <nav class="nav" aria-label="画面切り替え">
         ${navButton('dashboard', 'ダッシュボード', 'dashboard')}
         ${navButton('summary', '全体集計', 'chart')}
-        ${navButton('history', 'ロール履歴', 'history', data.rolls.filter(r => r.scenarioId === scenarioId).length)}
-        ${navButton('characters', '探索者', 'users', s.characters.length)}
+        ${navButton('history', 'ロール履歴', 'history', scenarioRollCount)}
+        ${navButton('characters', '探索者', 'users', members.length)}
       </nav>
       <div class="side-heading"><span>シナリオ</span>${iconBtn('new-scenario', 'シナリオを追加', 'plus', '', true)}</div>
-      <div class="scenario-list">${data.scenarios.map(item => `<button class="scenario-link ${item.id === scenarioId ? 'active' : ''}" data-action="scenario" data-id="${esc(item.id)}" title="${esc(item.name)}" ${item.id === scenarioId ? 'aria-current="true"' : ''}>${icon('folder')}<span>${esc(item.name)}</span></button>`).join('')}</div>
+      <div class="scenario-list">${data.scenarios.map(item => `<button class="scenario-link ${item.id === scenarioId ? 'active' : ''}" data-action="scenario" data-id="${esc(item.id)}" title="${esc(scenarioLabel(item))}" ${item.id === scenarioId ? 'aria-current="true"' : ''}>${icon('folder')}<span>${esc(item.name)}</span>${item.characters.length ? `<small>${editionLabel(combinedEdition(item.characters))}</small>` : ''}</button>`).join('')}</div>
       <div class="sidebar-bottom">
         <a class="nav-btn guide-nav-link" href="./guide.html" title="使い方と判定ルール">${icon('info')}<span>使い方・判定ルール</span></a>
         <button class="nav-btn" data-action="backup" title="データの管理">${icon('storage')}<span>データの管理</span></button>
@@ -156,14 +179,15 @@ function render() {
     <main class="main">
       <header class="topbar">
         <div class="breadcrumb">${iconBtn('menu', 'メニューを開く', 'menu', '', false).replace('class="icon-btn ', 'class="icon-btn menu-toggle ')}<span class="mobile-brand">D100</span><span class="desktop-crumb">出目帳</span><span class="slash">/</span><strong>${summaryView ? '全体集計' : esc(s.name)}</strong>
-        ${summaryView ? '' : `<select class="scenario-mobile-select" id="scenario-select" aria-label="シナリオを切り替える">${data.scenarios.map(item => `<option value="${esc(item.id)}" ${item.id === scenarioId ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select>`}</div>
+        ${summaryView ? '' : `<select class="scenario-mobile-select" id="scenario-select" aria-label="シナリオを切り替える">${data.scenarios.map(item => `<option value="${esc(item.id)}" ${item.id === scenarioId ? 'selected' : ''}>${esc(scenarioLabel(item))}</option>`).join('')}</select>`}</div>
         <div class="topbar-right"><span class="today mono">${dateLabel(today())}</span><span class="edition">CoC ${editionLabel(edition)}</span></div>
       </header>
       ${demoMode ? `<div class="demo-banner"><span>サンプルの記録を表示しています。あなたのデータは変更されません。</span>${btn('exit-demo', '自分の出目帳に戻る', '', 'small')}</div>` : ''}
       ${storageError ? `<div class="storage-warning" role="alert">${unreadable ? '保存データを読み込めませんでした。元データは「データの管理」から書き出せます。' : 'この端末に保存できていません。ページを閉じる前に「データの管理」でバックアップを書き出してください。'}</div>` : ''}
       ${summaryView ? renderOverallSummary(edition) : `
       <section class="page-heading"><div><div class="eyebrow">INVESTIGATOR’S FIELD NOTES</div><h1>${view === 'dashboard' ? '探索の記録' : view === 'history' ? 'ロール履歴' : '探索者の手帳'}</h1><p>${view === 'dashboard' ? '偶然の一投を、物語の記録に。' : view === 'history' ? 'あの瞬間の出目を、いつでも振り返る。' : '能力と技能を登録して、次の探索へ。'}</p></div>${btn(view === 'characters' ? 'new-character' : 'new-scenario', `<span class="button-label">${view === 'characters' ? '探索者を追加' : 'シナリオを追加'}</span>`, 'plus', '')}</section>
-      <section class="scenario-strip" aria-label="現在のシナリオ"><div class="scenario-emblem">${icon('book')}</div><div class="scenario-text"><h2>${esc(s.name)}</h2><div class="scenario-meta"><span>${icon('calendar')}${dateLabel(s.date)}</span><span>${icon('users')}${s.characters.length}人の探索者</span>${s.note ? `<span title="${esc(s.note)}">${esc(s.note.length > 24 ? s.note.slice(0,24) + '…' : s.note)}</span>` : ''}</div></div><span class="tag">${fmt(scopedRolls(data, s.id).length)} ROLLS</span>${iconBtn('edit-scenario', 'シナリオを編集', 'edit')}</section>
+      <section class="scenario-strip" aria-label="現在のシナリオ"><div class="scenario-emblem">${icon('book')}</div><div class="scenario-text"><h2>${esc(s.name)}</h2><div class="scenario-meta"><span>${icon('calendar')}${dateLabel(s.date)}</span><span>${icon('users')}${members.length}人の探索者</span>${s.note ? `<span title="${esc(s.note)}">${esc(s.note.length > 24 ? s.note.slice(0,24) + '…' : s.note)}</span>` : ''}</div></div><span class="tag">${fmt(scenarioRollCount)} ROLLS</span>${iconBtn('edit-scenario', 'シナリオを編集', 'edit')}</section>
+        ${combinedEdition(s.characters) === 'mixed' ? renderScenarioEditions() : ''}
         ${view === 'characters' ? renderCharacters() : `${characterSwitch()}${view === 'dashboard' ? renderDashboard(scopedSummary()) : renderHistoryPage()}`}
       `}
       <footer class="page-footer"><span class="footer-brand">D100 <span style="color:#627e76">/</span> RECORD THE UNKNOWN.</span><span>${demoMode ? 'サンプルデータ' : 'このブラウザに保存 · バックアップ対応'} &nbsp; · &nbsp; 非公式ファンツール</span></footer>
@@ -179,13 +203,18 @@ function render() {
 function navButton(target, label, glyph, count) {
   return `<button type="button" class="nav-btn ${view === target ? 'active' : ''}" data-action="view" data-view="${target}" title="${label}" ${view === target ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span>${count !== undefined ? `<span class="nav-count">${fmt(count)}</span>` : ''}</button>`;
 }
+function renderScenarioEditions() {
+  return `<div class="scenario-editions"><span>シナリオの版</span>
+    <div class="segmented" role="group" aria-label="シナリオの版">
+      ${EDITIONS.map(edition => `<button type="button" class="${edition === scenarioEdition ? 'active' : ''}" data-action="scenario-edition" data-edition="${edition}" aria-pressed="${edition === scenarioEdition}">${editionLabel(edition)}</button>`).join('')}
+    </div></div>`;
+}
 function characterSwitch() {
-  const s = currentScenario();
-  return `<div class="character-switch"><div class="chips" role="group" aria-label="集計する探索者"><button class="chip ${characterId === '*' ? 'active' : ''}" data-action="character" data-id="*" aria-pressed="${characterId === '*'}">${icon('users')}全員</button>${s.characters.map(c => `<button class="chip ${characterId === c.id ? 'active' : ''}" data-action="character" data-id="${esc(c.id)}" aria-pressed="${characterId === c.id}">${avatar(c.name)}${esc(c.name)}</button>`).join('')}</div>${btn('new-character', '<span class="add-character-label">探索者を追加</span>', 'plus', 'small')}</div>`;
+  return `<div class="character-switch"><div class="chips" role="group" aria-label="集計する探索者"><button class="chip ${characterId === '*' ? 'active' : ''}" data-action="character" data-id="*" aria-pressed="${characterId === '*'}">${icon('users')}全員</button>${scenarioMembers().map(c => `<button class="chip ${characterId === c.id ? 'active' : ''}" data-action="character" data-id="${esc(c.id)}" aria-pressed="${characterId === c.id}">${avatar(c.name)}${esc(c.name)}</button>`).join('')}</div>${btn('new-character', '<span class="add-character-label">探索者を追加</span>', 'plus', 'small')}</div>`;
 }
 function renderDashboard(stat) {
   return `${!currentScenario().characters.length ? `<div class="first-step">${icon('spark')}<div><strong>まずは、あなたの探索者を登録しましょう。</strong><p>能力値と技能値を入れると、出目の判定を始められます。</p></div>${btn('demo', 'サンプルを見る', '', 'small')}</div>` : ''}
-  ${renderStats(stat, scopeEdition())}
+  ${renderStats(stat, scenarioEdition)}
   <div class="workspace-grid">${renderRollPanel()}${renderChart(stat)}</div>
   <section class="panel history-panel"><div class="panel-head"><div class="panel-title">${icon('history')}<h2>最近のロール</h2><span class="history-count">${fmt(stat.total)}件</span></div>${btn('view-history', 'すべての履歴', '', 'ghost small')}</div>${renderTable([...currentRolls()].reverse().slice(0, 5))}</section>`;
 }
@@ -222,8 +251,10 @@ function renderSummaryTable(title, label, groups) {
 }
 function renderRollPanel() {
   const char = currentCharacter();
-  const scenario = currentScenario();
-  if (!char) return `<section class="panel roll-panel"><div class="panel-head"><div class="panel-title">${icon('dice')}<h2>ロールを記録</h2></div><span class="panel-kicker">1D100</span></div><div class="empty"><div class="empty-emblem">${icon(scenario.characters.length ? 'user' : 'book')}</div><h3>${scenario.characters.length ? 'この一投は、誰のもの？' : 'ここから、物語を記録する。'}</h3><p>${scenario.characters.length ? '上の探索者を選ぶと、登録した能力値・技能値でロールを記録できます。' : '探索者の能力値と技能値を登録すれば、出目を入力するだけで版に合わせた結果を自動判定します。'}</p>${scenario.characters.length ? `<select id="quick-character" aria-label="記録する探索者"><option value="">探索者を選んで記録</option>${scenario.characters.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>` : btn('new-character', '探索者を登録する', 'plus', 'primary')}<div class="empty-note">すべての一投を、探索者の足跡に。</div></div></section>`;
+  if (!char) {
+    const members = scenarioMembers();
+    return `<section class="panel roll-panel"><div class="panel-head"><div class="panel-title">${icon('dice')}<h2>ロールを記録</h2></div><span class="panel-kicker">1D100</span></div><div class="empty"><div class="empty-emblem">${icon(members.length ? 'user' : 'book')}</div><h3>${members.length ? 'この一投は、誰のもの？' : 'ここから、物語を記録する。'}</h3><p>${members.length ? '上の探索者を選ぶと、登録した能力値・技能値でロールを記録できます。' : '探索者の能力値と技能値を登録すれば、出目を入力するだけで版に合わせた結果を自動判定します。'}</p>${members.length ? `<select id="quick-character" aria-label="記録する探索者"><option value="">探索者を選んで記録</option>${members.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>` : btn('new-character', '探索者を登録する', 'plus', 'primary')}<div class="empty-note">すべての一投を、探索者の足跡に。</div></div></section>`;
+  }
   const check = currentCheck();
   const edition = editionOf(char);
   const luck = currentLuck(char);
@@ -389,6 +420,8 @@ function renderChart(stat, overall) {
     : edition === '6th' ? `値 ${target} / ${sixMode.toUpperCase()}`
       : `${DIFFICULTIES[rollDifficulty]} ${difficultyTarget(target, rollDifficulty)}以下`);
   const results = theory ? resultsForEdition(edition) : stat.results;
+  const scopeLabel = overall ? editionLabel(overall) + 'の全シナリオ・全探索者'
+    : characterId === '*' ? `このシナリオの${editionLabel(scenarioEdition)}の全探索者` : esc(currentCharacter()?.name);
   const total = theory ? 100 : stat.total;
   const successes = total - counts.failure - counts.fumble;
   let position = 0;
@@ -398,11 +431,11 @@ function renderChart(stat, overall) {
     <div class="chart-body"><div class="chart-content"><div class="donut" style="background:${gradient}" role="img" aria-label="${theory ? '理論上の' : '記録された'}成功率 ${total ? pct(successes, total) + '%' : '記録なし'}"><div class="donut-center"><small>${theory ? '理論上の成功率' : '全成功の出現率'}</small><strong>${total ? pct(successes, total) : '—'}${total ? '<span>%</span>' : ''}</strong><span class="count">${theory ? theoryTarget : `${fmt(successes)} / ${fmt(total)} ROLLS`}</span></div></div>
     <div class="legend">${results.map(r => `<div class="legend-row" style="--result-color:${r.color}"><span class="legend-key"></span><span class="name">${r.key === 'extreme' ? r.short : r.label}</span><strong>${pct(counts[r.key], total)}%</strong></div>`).join('')}</div></div>
     <div class="chart-foot"><div class="chart-metric"><small>記録したロール</small><strong>${fmt(stat.total)}<span>回</span></strong></div><div class="chart-metric"><small>平均の出目</small><strong>${stat.average === null ? '—' : stat.average.toFixed(1)}</strong></div><div class="chart-metric"><small>全成功の回数</small><strong>${fmt(stat.successes)}<span>回</span></strong></div></div>
-    <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${overall ? editionLabel(overall) + 'の全シナリオ・全探索者' : characterId === '*' ? 'このシナリオの全探索者' : esc(currentCharacter()?.name)}の全判定を集計。${stat.results === ALL_RESULTS ? '6版・7版を合算しています。' : ''}${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
+    <p class="chart-note">${theory ? `${esc(check.name)}〈${target}〉の理論値。${edition === '6th' && !usesFixedThreshold(edition, check.kind) ? sixMode.toUpperCase() + '方式の1D100。' : 'ボーナス・ペナルティなしの1D100。'}` : `${scopeLabel}の全判定を集計。${stat.pushTotal ? `プッシュ${stat.pushTotal}件（成功${stat.pushSuccesses}・失敗${stat.pushTotal - stat.pushSuccesses}）を含みます。` : '各出目は結果ひとつに分類します。'}`}</p></div></section>`;
 }
 function renderTable(rolls, full = false) {
   const s = currentScenario();
-  const scenarioRolls = scopedRolls(data, s.id);
+  const scenarioRolls = scopedRolls(data, s.id, '*', scenarioEdition);
   const byId = new Map(scenarioRolls.map(roll => [roll.id, roll]));
   const pushedIds = new Set(scenarioRolls.map(roll => roll.pushOf));
   if (!rolls.length) return `<div class="history-empty">${icon('history')}<div>${full && (filters.query || filters.result || filters.check || filters.attempt) ? '条件に一致するロールはありません' : 'まだロールの記録がありません'}<p>${full && (filters.query || filters.result || filters.check || filters.attempt) ? '検索や絞り込みの条件を変更してください。' : '記録した一投が、ここに並んでいきます。'}</p></div></div>`;
@@ -437,7 +470,7 @@ function renderHistoryPage() {
   const names = [...new Set(currentRolls().map(r => r.checkName))];
   const pages = Math.max(1, Math.ceil(rolls.length / 25));
   page = Math.min(page, pages - 1);
-  return `<div class="filters"><div class="search">${icon('search')}<input class="control" id="history-search" type="search" placeholder="技能・メモ・探索者を検索" aria-label="履歴を検索" value="${esc(filters.query)}"></div><select id="result-filter" aria-label="判定結果で絞り込む"><option value="">すべての判定結果</option>${resultsForEdition(scopeEdition()).map(r => `<option value="${r.key}" ${filters.result === r.key ? 'selected' : ''}>${r.label}</option>`).join('')}</select><select id="check-filter" aria-label="技能・能力値で絞り込む"><option value="">すべての技能・能力値</option>${names.map(n => `<option value="${esc(n)}" ${filters.check === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${scopeEdition() !== '6th' ? attemptFilter() : ''}${btn('export-csv', 'CSV', 'download', 'small')}</div><section class="panel history-panel"><div class="panel-head"><div class="panel-title">${icon('history')}<h2>記録したロール</h2><span class="history-count">${fmt(rolls.length)}件</span></div><span class="tiny muted">新しい順</span></div>${renderTable(rolls.slice(page*25,(page+1)*25),true)}<div class="pager"><span>${rolls.length ? `${page*25+1}〜${Math.min((page+1)*25,rolls.length)} / ${fmt(rolls.length)}件` : '0件'}</span><div>${btn('prev-page','前へ','','small',page === 0 ? 'disabled' : '')}${btn('next-page','次へ','','small',page >= pages-1 ? 'disabled' : '')}</div></div></section>`;
+  return `<div class="filters"><div class="search">${icon('search')}<input class="control" id="history-search" type="search" placeholder="技能・メモ・探索者を検索" aria-label="履歴を検索" value="${esc(filters.query)}"></div><select id="result-filter" aria-label="判定結果で絞り込む"><option value="">すべての判定結果</option>${resultsForEdition(scenarioEdition).map(r => `<option value="${r.key}" ${filters.result === r.key ? 'selected' : ''}>${r.label}</option>`).join('')}</select><select id="check-filter" aria-label="技能・能力値で絞り込む"><option value="">すべての技能・能力値</option>${names.map(n => `<option value="${esc(n)}" ${filters.check === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${scenarioEdition !== '6th' ? attemptFilter() : ''}${btn('export-csv', 'CSV', 'download', 'small')}</div><section class="panel history-panel"><div class="panel-head"><div class="panel-title">${icon('history')}<h2>記録したロール</h2><span class="history-count">${fmt(rolls.length)}件</span></div><span class="tiny muted">新しい順</span></div>${renderTable(rolls.slice(page*25,(page+1)*25),true)}<div class="pager"><span>${rolls.length ? `${page*25+1}〜${Math.min((page+1)*25,rolls.length)} / ${fmt(rolls.length)}件` : '0件'}</span><div>${btn('prev-page','前へ','','small',page === 0 ? 'disabled' : '')}${btn('next-page','次へ','','small',page >= pages-1 ? 'disabled' : '')}</div></div></section>`;
 }
 function attemptFilter() {
   return `<select id="attempt-filter" aria-label="プッシュで絞り込む">
@@ -448,7 +481,8 @@ function attemptFilter() {
 }
 function renderCharacters() {
   const s = currentScenario();
-  return `${data.scenarios.some(other => other.id !== s.id && other.characters.length) ? `<div class="inline-actions" style="margin-bottom:18px">${btn('copy-character','別のシナリオから探索者をコピー','copy','small')}</div>` : ''}${s.characters.length ? `<div class="character-grid">${s.characters.map(c => {
+  const members = scenarioMembers();
+  return `${data.scenarios.some(other => other.id !== s.id && other.characters.length) ? `<div class="inline-actions" style="margin-bottom:18px">${btn('copy-character','別のシナリオから探索者をコピー','copy','small')}</div>` : ''}${members.length ? `<div class="character-grid">${members.map(c => {
     const stat = summarize(scopedRolls(data,s.id,c.id), editionOf(c));
     return `<article class="panel character-card"><div class="character-card-head">${avatar(c.name)}<div class="info"><h3>${esc(c.name)}</h3><p class="muted tiny">${editionLabel(editionOf(c))} · ${esc(c.occupation || '職業未設定')}</p></div>${iconBtn('edit-character','探索者を編集','edit',`data-id="${esc(c.id)}"`)}</div><div class="attribute-summary">${ATTRIBUTES.map(([key]) => `<div class="attr-item"><small>${key}</small><strong>${c.attributes[key]}</strong></div>`).join('')}<div class="attr-item"><small>幸運</small><strong>${currentLuck(c) ?? '未設定'}</strong></div><div class="attr-item"><small>現在SAN</small><strong>${c.sanity ?? '未設定'}</strong></div></div><div class="skill-tags">${c.skills.slice(0,6).map(sk => `<span class="skill-tag">${esc(sk.name)} <span class="mono">${sk.value}</span></span>`).join('')}${c.skills.length > 6 ? `<span class="skill-tag">ほか ${c.skills.length-6}技能</span>` : ''}</div><div class="character-card-bottom"><span class="tiny muted">${fmt(stat.total)} rolls · 成功率 ${stat.total ? stat.successRate.toFixed(1) + '%' : '—'}</span>${btn('record-character','記録する','dice','small',`data-id="${esc(c.id)}"`)}</div></article>`;
   }).join('')}</div>` : `<section class="panel"><div class="empty"><div class="empty-emblem">${icon('users')}</div><h3>まだ探索者がいません</h3><p>シナリオに参加する探索者を登録しましょう。能力値・技能値は、後からいつでも変更できます。</p>${btn('new-character','探索者を登録する','plus','primary')}</div></section>`}`;
@@ -634,7 +668,7 @@ function editCurrentValues(characterId, field) {
 }
 function characterForm(charId, imported) {
   const existing = currentScenario().characters.find(c => c.id === charId);
-  const defaultEdition = scopeEdition() === '6th' ? '6th' : '7th';
+  const defaultEdition = scenarioEdition === '6th' ? '6th' : '7th';
   const char = existing ?? (imported
     ? { ...imported, id: id(), skills: imported.skills.map(skill => ({ ...skill, id: id() })) }
     : { id: id(), name: '', occupation: '', edition: defaultEdition,
@@ -1306,7 +1340,17 @@ document.addEventListener('click',event=>{
     case 'view': view=target.dataset.view;page=0;render();break;
     case 'view-history':view='history';page=0;render();break;
     case 'scenario':changeScenario(targetId);break;
-    case 'character':characterId=targetId;checkId = ''; rollDifficulty = 'regular';page=0;filters={query:'',result:'',check:''};saveSelection();render();break;
+    case 'scenario-edition': {
+      if (scenarioEdition === target.dataset.edition) break;
+      scenarioEdition = target.dataset.edition;
+      characterId = '*';
+      resetScopeFilters();
+      saveSelection();
+      render();
+      $('[data-action="scenario-edition"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    }
+    case 'character':characterId=targetId;resetScopeFilters();saveSelection();render();break;
     case 'record-character':characterId=targetId;checkId = ''; rollDifficulty = 'regular';view='dashboard';saveSelection();render();$('#roll-value')?.focus();break;
     case 'new-scenario':scenarioForm();break;
     case 'edit-scenario':scenarioForm(true);break;
@@ -1348,8 +1392,8 @@ document.addEventListener('click',event=>{
     case 'close-menu':$('.sidebar').classList.remove('open');$('.mobile-overlay').classList.remove('open');break;
     case 'prev-page':page=Math.max(0,page-1);render();break;
     case 'next-page':page++;render();break;
-    case 'demo':if(!demoMode){realData=data;realSelection={scenarioId,characterId};data=demoData();scenarioId=data.scenarios[0].id;characterId='*';checkId = ''; rollDifficulty = 'regular';demoMode=true;view='dashboard';render();}break;
-    case 'exit-demo':data=realData;scenarioId=realSelection.scenarioId;characterId=realSelection.characterId;demoMode=false;checkId = ''; rollDifficulty = 'regular';view='dashboard';chartMode='actual';filters={query:'',result:'',check:''};render();break;
+    case 'demo':if(!demoMode){realData=data;realSelection={scenarioId,characterId,scenarioEdition};data=demoData();scenarioId=data.scenarios[0].id;characterId='*';resetScopeFilters();demoMode=true;view='dashboard';render();}break;
+    case 'exit-demo':data=realData;({scenarioId,characterId,scenarioEdition}=realSelection);demoMode=false;resetScopeFilters();view='dashboard';chartMode='actual';render();break;
   }
 });
 document.addEventListener('submit',event=>{

@@ -31,6 +31,23 @@ test('全体集計の結果とシナリオ・探索者の内訳を版ごとに�
   assert.deepEqual(second.characters.map(group => group.name), [legacy.name]);
 });
 
+test('同じシナリオ内の全探索者と個別探索者を版別に集計する', () => {
+  const sixth = { scenarioId: 's1', characterId: 'six', edition: '6th', target: 60, value: 12 };
+  const seventh = { scenarioId: 's1', characterId: 'seven', edition: '7th', target: 60, value: 20 };
+  const legacy = { scenarioId: 's1', characterId: 'legacy', target: 60, value: 80 };
+  const data = { rolls: [sixth, seventh, legacy, { ...sixth, scenarioId: 's2' }] };
+  const sixRolls = scopedRolls(data, 's1', '*', '6th');
+  const sevenRolls = scopedRolls(data, 's1', '*', '7th');
+  assert.deepEqual(sixRolls, [sixth]);
+  assert.deepEqual(sevenRolls, [seventh, legacy]);
+  assert.deepEqual(scopedRolls(data, 's1', 'seven', '7th'), [seventh]);
+  assert.deepEqual(scopedRolls(data, 's1', 'seven', '6th'), []);
+  assert.equal(summarize(sixRolls, '6th').counts.special, 1);
+  assert.equal(summarize(sixRolls, '6th').successRate, 100);
+  assert.equal(summarize(sevenRolls, '7th').counts.hard, 1);
+  assert.equal(summarize(sevenRolls, '7th').successRate, 50);
+});
+
 test('技能値65の全境界を正しく判定し、成功を重複集計しない', () => {
   const boundaries = [[1,'critical'],[2,'extreme'],[13,'extreme'],[14,'hard'],[32,'hard'],[33,'regular'],[65,'regular'],[66,'failure'],[96,'failure'],[99,'failure'],[100,'fumble']];
   for(const [roll,expected] of boundaries) assert.equal(classify(roll,65),expected,`65 / ${roll}`);
