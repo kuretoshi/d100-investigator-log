@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyRecord } from '../dist/rules.mjs';
 import { exportRollCSV, prepareRollCSVImport } from '../dist/roll-csv.mjs';
-import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile } from '../dist/ccfolia.mjs';
+import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile, readCCfoliaFiles } from '../dist/ccfolia.mjs';
 
 test('URLリンクはココフォリアのHTTPSルームだけを開ける', () => {
   assert.equal(parseCCfoliaRoomUrl(' https://ccfolia.com/rooms/Ab9-_0 '), 'https://ccfolia.com/rooms/Ab9-_0');
@@ -35,6 +35,22 @@ function message(text, result, properties = {}) {
 function asFile(name, contents) {
   return Object.assign(new Blob([contents]), { name });
 }
+
+test('複数ログのタブをまとめ、各ファイル間の重複と同一ファイル内の同じ出目を区別する', async () => {
+  const same = message('CC<=60 【目星】', '(1D100<=60) ＞ 50 ＞ レギュラー成功', { createdAt: null });
+  const later = message('CC<=60 【目星】', '(1D100<=60) ＞ 72 ＞ 失敗', { createdAt: null });
+  const info = message('CC<=33 【目星】', '(1D100<=33) ＞ 12 ＞ ハード成功', { channel: 'info' });
+  const first = asFile('卓[all].json', JSON.stringify({ messages: [same, same, info] }));
+  const second = asFile('卓[メイン].json', JSON.stringify({ messages: [same, same, later] }));
+  const emptyTab = asFile('卓[雑談].json', JSON.stringify({ messages: [] }));
+  const merged = await readCCfoliaFiles([first, second, emptyTab]);
+  assert.deepEqual([...merged.tabs.keys()], ['メイン', '情報']);
+  const rolls = groupCCfoliaRolls(merged.tabs.get('メイン')).get('天城 凛');
+  assert.deepEqual(rolls.map(roll => roll.value), [50, 50, 72]);
+  assert.equal(merged.tabs.get('情報').length, 1);
+  await assert.rejects(readCCfoliaFiles([emptyTab]), /発言がありません/);
+  await assert.rejects(readCCfoliaFiles([first, asFile('破損したログ.json', 'invalid')]), /破損したログ\.json/);
+});
 
 test('JSONからタブと発言者を分離し、採用出目と判定時の目標値を保存する', async () => {
   const log = await readCCfoliaFile(asFile('卓_log.json', JSON.stringify({

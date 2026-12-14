@@ -76,6 +76,7 @@ export function openTextZip(buffer, { invalid, unsupported, tooLarge, limit, inc
   let expanded = 0;
   return {
     names: [...byName.keys()],
+    get expandedBytes() { return expanded; },
     async text(name) {
       if (read.has(name)) return read.get(name);
       const entry = byName.get(name);

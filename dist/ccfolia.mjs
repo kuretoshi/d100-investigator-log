@@ -5,6 +5,7 @@ import { copySheetCharacter, findSheetCharacter, importId, normalizeCharacterNam
 const ALL = /^(?:all|すべて|全ログ)$/i;
 const DEFAULT_TABS = new Map([['main', 'メイン'], ['info', '情報'], ['other', '雑談']]);
 const MAX_LOG_BYTES = 100 * 1024 * 1024;
+const LARGE_LOG = 'ログの合計が100MBを超えています。必要なタブのファイルを選んでください。';
 const DIFFICULTIES = { r: 'regular', h: 'hard', e: 'extreme' };
 const INVALID_LOG = 'ココフォリアのログを読み取れません。「ログ出力」や「全ログ出力」のファイルを選んでください。';
 
@@ -70,7 +71,7 @@ function readHTML(text, name) {
       }];
     });
   }
-  return Array.from(root.querySelectorAll('p[style]')).flatMap(paragraph => {
+  const legacy = Array.from(root.querySelectorAll('p[style]')).flatMap(paragraph => {
     const spans = paragraph.querySelectorAll(':scope > span');
     if (spans.length < 3 || !/color\s*:/.test(paragraph.getAttribute('style'))) return [];
     const speaker = spans[1].textContent.trim() || 'noname';
@@ -82,14 +83,17 @@ function readHTML(text, name) {
       command: '', result: body.textContent.trim(), at: null,
     }];
   });
+  if (!legacy.length && !root.querySelector('.log-title')
+    && !/^ccfolia\s*-\s*logs$/i.test(root.querySelector('title')?.textContent.trim())) throw new Error(INVALID_LOG);
+  return legacy;
 }
 
-async function readCCfoliaZip(buffer) {
+async function readCCfoliaZip(buffer, limit) {
   const zip = openTextZip(buffer, {
     invalid: 'ZIPを読み取れません。ココフォリアから出力し直すか、ZIP内のHTML・JSONを選んでください。',
     unsupported: 'このブラウザではZIPを展開できません。ZIP内のHTML・JSONを選んでください。',
-    tooLarge: 'ZIP内のログが大きすぎます。必要なタブのログを選んでください。',
-    limit: MAX_LOG_BYTES, include: name => /\.(?:html?|json)$/i.test(name),
+    tooLarge: LARGE_LOG,
+    limit, include: name => /\.(?:html?|json)$/i.test(name),
   });
   const basename = path => path.split('/').at(-1);
   const json = zip.names.filter(path => /\.json$/i.test(path));
@@ -98,29 +102,57 @@ async function readCCfoliaZip(buffer) {
   for (const path of json.length ? json : full.length ? full : zip.names) {
     files.push({ name: basename(path), text: await zip.text(path) });
   }
-  return files;
+  return { files, size: zip.expandedBytes };
 }
 
-export async function readCCfoliaFile(file) {
-  if (file.size > MAX_LOG_BYTES) throw new Error('ログが100MBを超えています。必要なタブのログを選んでください。');
-  const files = /\.zip$/i.test(file.name)
-    ? await readCCfoliaZip(await file.arrayBuffer())
-    : [{ name: file.name, text: await file.text() }];
+async function readLogMessages(file, remaining) {
+  if (file.size > remaining) throw new Error(LARGE_LOG);
+  const { files, size } = /\.zip$/i.test(file.name)
+    ? await readCCfoliaZip(await file.arrayBuffer(), remaining)
+    : { files: [{ name: file.name, text: await file.text() }], size: file.size };
+  if (!files.length) throw new Error(INVALID_LOG);
   const messages = [];
   for (const { name, text } of files) {
     const parsed = /\.json$/i.test(name) || /^\s*\{/.test(text) ? readJSON(text) : readHTML(text, name);
     for (const row of parsed) messages.push({ ...row, logTitle: logTitle(name) });
   }
-  if (!messages.length) throw new Error(INVALID_LOG);
+  return { messages, size };
+}
+
+export async function readCCfoliaFiles(files) {
+  if (!files.length) throw new Error(INVALID_LOG);
+  if (files.reduce((total, file) => total + file.size, 0) > MAX_LOG_BYTES) throw new Error(LARGE_LOG);
   const tabs = new Map();
-  for (const message of messages) {
-    if (!tabs.has(message.tab)) tabs.set(message.tab, []);
-    tabs.get(message.tab).push(message);
+  const seen = new Map();
+  let remaining = MAX_LOG_BYTES;
+  for (const file of files) {
+    try {
+      const { messages, size } = await readLogMessages(file, remaining);
+      remaining -= size;
+      // Keep repeats within an export, while collapsing copies from overlapping exports.
+      const occurrences = new Map();
+      for (const message of messages) {
+        const key = JSON.stringify([message.tab, message.speaker, message.at ?? message.logTitle, message.command, message.result]);
+        const count = (occurrences.get(key) ?? 0) + 1;
+        occurrences.set(key, count);
+        if (count <= (seen.get(key) ?? 0)) continue;
+        seen.set(key, count);
+        if (!tabs.has(message.tab)) tabs.set(message.tab, []);
+        tabs.get(message.tab).push(message);
+      }
+    } catch (error) {
+      throw new Error(file.name + ' — ' + error.message);
+    }
   }
+  if (!tabs.size) throw new Error('選択したログに発言がありません。');
   for (const rows of tabs.values()) {
     if (rows.every(row => row.at)) rows.sort((a, b) => a.at.localeCompare(b.at));
   }
-  return { tabs, fileTitle: logTitle(file.name) };
+  return { tabs, fileTitle: logTitle(files[0].name) };
+}
+
+export function readCCfoliaFile(file) {
+  return readCCfoliaFiles([file]);
 }
 
 export function readPercentileResults(message) {

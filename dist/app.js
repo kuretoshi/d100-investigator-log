@@ -1,7 +1,7 @@
 import { ALL_RESULTS, ATTRIBUTES, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
-import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFile } from './ccfolia.mjs';
+import { groupCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
 import { prepareExcelImport, readExcelMemo, readMemoRows, readPastedExcel } from './excel-rolls.mjs';
 
 const KEY = 'd100-investigator-log-v1';
@@ -1014,7 +1014,7 @@ function openExcelReview(previous, imported) {
 function openCCfoliaImport(previous = {}) {
   const selected = previous.selection?.scenarioId ?? scenarioId;
   let log = previous.log;
-  let file = previous.file;
+  let files = previous.files ?? [];
   let loading = false;
   openModal('ココフォリアのログを読み込む', `
     <details class="field ccfolia-room"${previous.roomUrl ? ' open' : ''}>
@@ -1028,8 +1028,8 @@ function openCCfoliaImport(previous = {}) {
       <p class="form-help" id="ccfolia-room-help">開いたルームのチャットメニューで「ログ出力」または「全ログ出力」を選び、保存したファイルをここで読み込みます。</p>
     </details>
     <div class="field" id="ccfolia-file-field"><label for="ccfolia-file">ログファイル</label>
-      <input class="control" id="ccfolia-file" type="file" accept=".html,.htm,.json,.zip,text/html,application/json,application/zip" autofocus>
-      <p class="form-help" id="ccfolia-file-status" role="status">出力したHTML・JSON・ZIPを選ぶか、ここにドロップしてください。</p>
+      <input class="control" id="ccfolia-file" type="file" accept=".html,.htm,.json,.zip,text/html,application/json,application/zip" multiple autofocus>
+      <p class="form-help" id="ccfolia-file-status" role="status">出力したHTML・JSON・ZIPを選ぶか、ここにドロップしてください。複数ファイルを選べます。</p>
     </div>
     <div class="field"><label for="ccfolia-scenario">シナリオ名</label><select id="ccfolia-scenario" name="scenario">
       ${data.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === selected ? ' selected' : ''}>${esc(s.name)}${s.date ? ' · ' + esc(s.date) : ''}</option>`).join('')}
@@ -1064,7 +1064,7 @@ function openCCfoliaImport(previous = {}) {
         ? 'このタブに取り込める1D100のロールがありません。' : 'セッション日を入力してください。'));
       return;
     }
-    const saved = { log, file, selection, url: fields.get('url'), roomUrl: parseCCfoliaRoomUrl(roomUrl.value) };
+    const saved = { log, files, selection, url: fields.get('url'), roomUrl: parseCCfoliaRoomUrl(roomUrl.value) };
     loading = true;
     input.disabled = submit.disabled = true;
     sheetStatus.textContent = 'シートを読み込んでいます…';
@@ -1114,26 +1114,28 @@ function openCCfoliaImport(previous = {}) {
   };
   roomUrl.addEventListener('input', updateRoomLink);
   updateRoomLink();
-  const loadFile = async selectedFile => {
-    if (!selectedFile || loading) return;
-    file = selectedFile;
+  const fileLabel = () => files.length === 1 ? files[0].name : `${fmt(files.length)}ファイル`;
+  const loadFiles = async selectedFiles => {
+    if (!selectedFiles?.length || loading) return;
+    const batch = Array.from(selectedFiles);
+    files = batch;
     log = undefined;
     updateTabs();
     $('#form-error').classList.remove('visible');
     fileStatus.textContent = 'ログを読み込んでいます…';
     try {
-      const read = await readCCfoliaFile(selectedFile);
-      if (!modal.open || !form.isConnected || file !== selectedFile) return;
+      const read = await readCCfoliaFiles(batch);
+      if (!modal.open || !form.isConnected || files !== batch) return;
       log = read;
-      fileStatus.textContent = `${file.name} · ${fmt(log.tabs.size)}タブ`;
+      fileStatus.textContent = `${fileLabel()} · ${fmt(log.tabs.size)}タブ`;
       updateTabs();
     } catch (error) {
-      if (!modal.open || !form.isConnected || file !== selectedFile) return;
-      fileStatus.textContent = file.name;
+      if (!modal.open || !form.isConnected || files !== batch) return;
+      fileStatus.textContent = fileLabel();
       showError(error);
     }
   };
-  input.addEventListener('change', () => loadFile(input.files?.[0]));
+  input.addEventListener('change', () => loadFiles(input.files));
   fileField.addEventListener('dragover', event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   });
@@ -1141,15 +1143,10 @@ function openCCfoliaImport(previous = {}) {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
     if (loading) return;
-    const files = event.dataTransfer.files;
-    if (files.length !== 1) {
-      showError(new Error('ログファイルを1つ選んでください。'));
-      return;
-    }
-    input.files = files;
-    loadFile(files[0]);
+    input.files = event.dataTransfer.files;
+    loadFiles(input.files);
   });
-  if (log) fileStatus.textContent = `${file.name} · ${fmt(log.tabs.size)}タブ`;
+  if (log) fileStatus.textContent = `${fileLabel()} · ${fmt(log.tabs.size)}タブ`;
   updateTabs(previous.selection?.tab);
 }
 function openCCfoliaReview(saved, sheet, speakers) {
