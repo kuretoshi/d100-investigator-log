@@ -123,6 +123,26 @@ test('6版のCCBを維持し、日時なしの同一出目を区別して再取�
   assert.ok(prepareRollCSVImport(csv, empty(), makeId()).data.rolls.every(r => r.source === 'ccfolia'));
 });
 
+test('ココフォリアはURLなしで取り込み先の同名・同版探索者を使う', () => {
+  const data = empty();
+  const template = { ...sheet(), id: 'source', skills: [{ id: 'source-skill', name: '目星', value: 85 }] };
+  const local = { ...sheet(), id: 'target', skills: [{ id: 'target-skill', name: '目星', value: 50 }] };
+  data.scenarios[0].characters.push(template);
+  data.scenarios.push({ id: 'destination', name: '旧市街', characters: [local] });
+  const entries = groupCCfoliaRolls([
+    { command: '1D100 【目星】', result: '(1D100) ＞ 67', speaker: selection.speaker },
+  ]).get(selection.speaker);
+  const generated = makeId();
+  const first = prepareCCfoliaImport(data, { ...selection, scenarioId: 'destination', characterId: template.id }, undefined, entries, generated);
+  assert.deepEqual([first.added, first.newCharacter, first.sheetValues, first.characterId], [1, false, 1, local.id]);
+  assert.deepEqual(first.data.rolls.map(r => [r.characterId, r.target, classifyRecord(r)]), [[local.id, 50, 'failure']]);
+  const second = prepareCCfoliaImport(first.data, { ...selection, characterId: template.id }, undefined, entries, generated);
+  assert.equal(second.newCharacter, true);
+  assert.deepEqual(second.data.rolls.map(r => [r.target, classifyRecord(r)]), [[50, 'failure'], [85, 'regular']]);
+  const replay = prepareCCfoliaImport(second.data, { ...selection, scenarioId: second.firstScenarioId, characterId: second.characterId }, undefined, entries, generated);
+  assert.deepEqual([replay.added, replay.duplicates], [0, 1]);
+});
+
 test('明示されたプッシュだけを同じ技能の失敗に紐付ける', () => {
   const characterSheet = sheet();
   const existing = { ...characterSheet, id: 'existing', skills: [{ id: 'edited', name: '目星', value: 91 }] };

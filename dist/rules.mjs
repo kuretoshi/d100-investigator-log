@@ -15,6 +15,7 @@ const SIX_RESULTS = ALL_RESULTS.filter(result => !['extreme', 'hard'].includes(r
 export const EDITIONS = ['6th', '7th'];
 export const SIX_MODES = ['cc', 'ccb'];
 export const editionOf = entry => entry?.edition ?? '7th';
+export const normalizeCharacterName = name => name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 export const DIFFICULTIES = { regular: '通常', hard: 'ハード', extreme: 'イクストリーム' };
 
 export function difficultyTarget(value, difficulty = 'regular') {
@@ -164,28 +165,28 @@ export function summarizeOverall(data, edition) {
   const counts = { '6th': 0, '7th': 0 };
   const rolls = [];
   const byScenario = new Map();
-  const byCharacter = new Map();
+  const byCharacterId = new Map();
+  const byName = new Map();
+  for (const scenario of data.scenarios) {
+    const members = scenario.characters.filter(character => editionOf(character) === edition);
+    if (!members.length) continue;
+    byScenario.set(scenario.id, { name: scenario.name, rolls: [] });
+    for (const character of members) {
+      const name = normalizeCharacterName(character.name);
+      if (!byName.has(name)) byName.set(name, { name: character.name, rolls: [] });
+      byCharacterId.set(character.id, byName.get(name));
+    }
+  }
   for (const roll of data.rolls) {
     const version = editionOf(roll);
     counts[version]++;
     if (version !== edition) continue;
     rolls.push(roll);
-    if (!byScenario.has(roll.scenarioId)) byScenario.set(roll.scenarioId, []);
-    if (!byCharacter.has(roll.characterId)) byCharacter.set(roll.characterId, []);
-    byScenario.get(roll.scenarioId).push(roll);
-    byCharacter.get(roll.characterId).push(roll);
+    byScenario.get(roll.scenarioId)?.rolls.push(roll);
+    byCharacterId.get(roll.characterId)?.rolls.push(roll);
   }
-  const scenarios = [];
-  const characters = [];
-  for (const scenario of data.scenarios) {
-    const members = scenario.characters.filter(character => editionOf(character) === edition);
-    if (!members.length) continue;
-    scenarios.push({ name: scenario.name, stat: summarize(byScenario.get(scenario.id) ?? [], edition) });
-    for (const character of members) {
-      characters.push({ name: character.name, context: scenario.name, stat: summarize(byCharacter.get(character.id) ?? [], edition) });
-    }
-  }
-  return { stat: summarize(rolls, edition), counts, scenarios, characters };
+  const summarizeGroups = groups => Array.from(groups.values(), ({ name, rolls }) => ({ name, stat: summarize(rolls, edition) }));
+  return { stat: summarize(rolls, edition), counts, scenarios: summarizeGroups(byScenario), characters: summarizeGroups(byName) };
 }
 export function validateBackup(input) {
   const fail = () => { throw new Error('対応するD100バックアップではないか、データが破損しています。'); };

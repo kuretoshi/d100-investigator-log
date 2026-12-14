@@ -29,6 +29,7 @@
 .overall-chart{margin-bottom:20px}
 .overall-chart .chart-content{justify-content:center}
 .overall-heading{flex-wrap:wrap}
+.page-heading-actions{display:flex;align-items:center;gap:8px}
 .overall-editions button{white-space:nowrap}
 .overall-editions button span{margin-left:.3em;font-size:.75em}
 .scenario-link small{flex-shrink:0;margin-left:auto;font-size:.65rem;color:var(--muted)}

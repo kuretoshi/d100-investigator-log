@@ -48,6 +48,24 @@ test('同じシナリオ内の全探索者と個別探索者を版別に集計�
   assert.equal(summarize(sevenRolls, '7th').successRate, 50);
 });
 
+test('探索者別は同じ名前と版の記録をシナリオ横断で一行に集計する', () => {
+  const data = {
+    scenarios: [
+      { id: 's1', name: '事件1', characters: [{ id: 'a', name: '月森 透' }] },
+      { id: 's2', name: '事件2', characters: [{ id: 'b', name: '月森　透', edition: '7th' }, { id: 'c', name: '月森 透', edition: '6th' }] },
+    ],
+    rolls: [
+      { scenarioId: 's1', characterId: 'a', target: 60, value: 12 },
+      { scenarioId: 's2', characterId: 'b', edition: '7th', target: 60, value: 70 },
+      { scenarioId: 's2', characterId: 'c', edition: '6th', target: 60, value: 25 },
+    ],
+  };
+  const seven = summarizeOverall(data, '7th');
+  assert.deepEqual(seven.scenarios.map(group => group.stat.total), [1, 1]);
+  assert.deepEqual(seven.characters.map(({ name, stat }) => [name, stat.total, stat.successRate, stat.average]), [['月森 透', 2, 50, 41]]);
+  assert.deepEqual(summarizeOverall(data, '6th').characters.map(({ name, stat }) => [name, stat.total]), [['月森 透', 1]]);
+});
+
 test('技能値65の全境界を正しく判定し、成功を重複集計しない', () => {
   const boundaries = [[1,'critical'],[2,'extreme'],[13,'extreme'],[14,'hard'],[32,'hard'],[33,'regular'],[65,'regular'],[66,'failure'],[96,'failure'],[99,'failure'],[100,'fumble']];
   for(const [roll,expected] of boundaries) assert.equal(classify(roll,65),expected,`65 / ${roll}`);

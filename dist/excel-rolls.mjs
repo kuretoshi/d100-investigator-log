@@ -1,6 +1,6 @@
 import { ATTRIBUTES, difficultyTarget, editionOf, maxTarget, usesFixedThreshold, validateBackup } from './rules.mjs';
 import { decodeRollCSV, inferCharacterValues, parseCells } from './roll-csv.mjs';
-import { copySheetCharacter, findSheetCharacter, importId } from './import-data.mjs';
+import { copySheetCharacter, findImportCharacter, importId } from './import-data.mjs';
 import { readXlsx } from './xlsx.mjs';
 
 const MAX_ROWS = 20000;
@@ -106,19 +106,17 @@ export function prepareExcelImport(data, selection, entries, createId, sheet) {
     scenario = { id: createId(), name: scenarioName.trim(), date, note: '', characters: [] };
     next.scenarios.push(scenario);
   }
-  let character = sheet ? findSheetCharacter(scenario.characters, sheet)
-    : scenario.characters.find(char => char.id === characterId);
-  if (characterId && !character) throw new Error('取り込み先の探索者を選び直してください。');
+  let { character, template } = findImportCharacter(next.scenarios, scenario, characterId, sheet);
   const newCharacter = !character;
   if (newCharacter) {
-    if (!sheet && !characterName?.trim()) throw new Error('新しい探索者名を入力してください。');
-    character = sheet ? copySheetCharacter(sheet, createId) : {
+    if (!template && !characterName?.trim()) throw new Error('新しい探索者名を入力してください。');
+    character = template ? copySheetCharacter(template, createId) : {
       id: createId(), name: characterName.trim(), occupation: '', edition: selection.edition,
       attributes: Object.fromEntries(ATTRIBUTES.map(([key]) => [key, 0])), skills: [],
     };
     scenario.characters.push(character);
   }
-  const inferValues = newCharacter && !sheet;
+  const inferValues = newCharacter && !template;
   const day = new Date(date + 'T00:00:00');
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(day.getTime())) throw new Error('セッション日を入力してください。');
   const existing = new Set(next.rolls.map(roll => roll.id));

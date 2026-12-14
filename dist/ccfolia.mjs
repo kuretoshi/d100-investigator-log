@@ -1,6 +1,6 @@
-import { ATTRIBUTES, canPushRoll, derivedChecks, difficultyTarget, editionOf, maxTarget, validateBackup } from './rules.mjs';
+import { ATTRIBUTES, canPushRoll, derivedChecks, difficultyTarget, editionOf, maxTarget, normalizeCharacterName as normalizeName, validateBackup } from './rules.mjs';
 import { openTextZip } from './zip-text.mjs';
-import { copySheetCharacter, findSheetCharacter, importId, normalizeCharacterName as normalizeName } from './import-data.mjs';
+import { copySheetCharacter, findImportCharacter, importId } from './import-data.mjs';
 
 const ALL = /^(?:all|すべて|全ログ)$/i;
 const DEFAULT_TABS = new Map([['main', 'メイン'], ['info', '情報'], ['other', '雑談']]);
@@ -275,10 +275,11 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
     scenario = { id: createId(), name: scenarioName, date: '', note: '', characters: [] };
     next.scenarios.push(scenario);
   }
-  let character = findSheetCharacter(scenario.characters, sheet);
+  let { character, template } = findImportCharacter(next.scenarios, scenario, selection.characterId, sheet);
   const newCharacter = !character;
   if (newCharacter) {
-    character = copySheetCharacter(sheet, createId);
+    if (!template) throw new Error('探索者を選ぶか、いあきゃらの閲覧用URLを入力してください。');
+    character = copySheetCharacter(template, createId);
     scenario.characters.push(character);
   }
   const existing = new Map(next.rolls.map(roll => [roll.id, roll]));
@@ -293,7 +294,7 @@ export function prepareCCfoliaImport(data, selection, sheet, entries, createId) 
   let missingTime = 0;
   const midnight = new Date(date + 'T00:00:00').getTime();
   for (const [index, input] of entries.entries()) {
-    const parsed = rollValues(input, sheet);
+    const parsed = rollValues(input, sheet ?? character);
     if (!parsed) { skipped++; continue; }
     if (!input.at && !Number.isFinite(midnight)) throw new Error('日時がないロールに使うセッション日を入力してください。');
     const tab = input.tab ?? selection.tab;

@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'd100-investigator-log:' + self.registration.scope;
-const CACHE = CACHE_PREFIX + 'v20';
-const ASSETS = ['./','./index.html','./guide.html','./styles.css','./guide.css','./app.js','./rules.mjs','./iachara.mjs','./roll-csv.mjs','./ccfolia.mjs','./zip-text.mjs','./import-data.mjs','./xlsx.mjs','./excel-rolls.mjs','./icon.svg','./apple-touch-icon.png','./manifest.webmanifest'];
+const CACHE = CACHE_PREFIX + 'v21';
+const ASSETS = ['./','./index.html','./guide.html','./styles.css','./guide.css','./app.js','./rules.mjs','./iachara.mjs','./roll-csv.mjs','./ccfolia.mjs','./zip-text.mjs','./import-data.mjs','./xlsx.mjs','./excel-rolls.mjs','./icon.svg','./apple-touch-icon.png','./manifest.webmanifest','./vendor/html2canvas-pro.min.js'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate', event => {
   const isRoot = new URL(self.registration.scope).pathname === '/';

@@ -86,3 +86,25 @@ test('ExcelのCSVから全角の目標値・出目を読み、7版の明示さ�
   assert.deepEqual([roll.target, roll.value, roll.difficulty, classifyRecord(roll)], [65, 33, 'hard', 'failure']);
   assert.throws(() => readMemoRows(readPastedExcel('シート\tメモ')), /見出し/);
 });
+
+test('Excelメモを別のシナリオに登録済みの探索者へ追加する', () => {
+  const data = empty();
+  const character = {
+    id: 'registered', name: '月森 透', edition: '7th', occupation: '記者', sanity: 44,
+    attributes: { STR: 40, CON: 45, POW: 50, DEX: 55, APP: 60, SIZ: 65, INT: 70, EDU: 75 },
+    skills: [{ id: 'spot', name: '目星', value: 43 }],
+  };
+  data.scenarios[0].characters.push(character);
+  const entries = readMemoRows(readPastedExcel(memo));
+  const destination = { ...selection, characterId: character.id };
+  const nextId = ids();
+  const first = prepareExcelImport(data, destination, entries, nextId);
+  const copy = first.data.scenarios[1].characters[0];
+  assert.notEqual(copy.id, character.id);
+  assert.equal(copy.sanity, 44);
+  assert.equal(copy.skills[0].value, 43);
+  assert.ok(first.data.rolls.every(roll => roll.characterId === copy.id && roll.edition === '7th'));
+  assert.deepEqual(first.data.scenarios[0].characters, [character]);
+  const replay = prepareExcelImport(first.data, { ...destination, scenarioId: first.firstScenarioId }, entries, nextId);
+  assert.deepEqual([replay.newCharacter, replay.characterId, replay.added, replay.duplicates], [false, copy.id, 0, 6]);
+});

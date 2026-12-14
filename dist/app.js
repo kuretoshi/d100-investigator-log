@@ -76,6 +76,7 @@ let realData;
 let realSelection;
 let saveTimer;
 let toastTimer;
+let capturing = false;
 let undoAction;
 let modalCallback;
 let rollSource = 'manual';
@@ -185,7 +186,7 @@ function render() {
       ${demoMode ? `<div class="demo-banner"><span>サンプルの記録を表示しています。あなたのデータは変更されません。</span>${btn('exit-demo', '自分の出目帳に戻る', '', 'small')}</div>` : ''}
       ${storageError ? `<div class="storage-warning" role="alert">${unreadable ? '保存データを読み込めませんでした。元データは「データの管理」から書き出せます。' : 'この端末に保存できていません。ページを閉じる前に「データの管理」でバックアップを書き出してください。'}</div>` : ''}
       ${summaryView ? renderOverallSummary(edition) : `
-      <section class="page-heading"><div><div class="eyebrow">INVESTIGATOR’S FIELD NOTES</div><h1>${view === 'dashboard' ? '探索の記録' : view === 'history' ? 'ロール履歴' : '探索者の手帳'}</h1><p>${view === 'dashboard' ? '偶然の一投を、物語の記録に。' : view === 'history' ? 'あの瞬間の出目を、いつでも振り返る。' : '能力と技能を登録して、次の探索へ。'}</p></div>${btn(view === 'characters' ? 'new-character' : 'new-scenario', `<span class="button-label">${view === 'characters' ? '探索者を追加' : 'シナリオを追加'}</span>`, 'plus', '')}</section>
+      <section class="page-heading"><div><div class="eyebrow">INVESTIGATOR’S FIELD NOTES</div><h1>${view === 'dashboard' ? '探索の記録' : view === 'history' ? 'ロール履歴' : '探索者の手帳'}</h1><p>${view === 'dashboard' ? '偶然の一投を、物語の記録に。' : view === 'history' ? 'あの瞬間の出目を、いつでも振り返る。' : '能力と技能を登録して、次の探索へ。'}</p></div><div class="page-heading-actions">${view === 'dashboard' ? screenshotButton() : ''}${btn(view === 'characters' ? 'new-character' : 'new-scenario', `<span class="button-label">${view === 'characters' ? '探索者を追加' : 'シナリオを追加'}</span>`, 'plus', '')}</div></section>
       <section class="scenario-strip" aria-label="現在のシナリオ"><div class="scenario-emblem">${icon('book')}</div><div class="scenario-text"><h2>${esc(s.name)}</h2><div class="scenario-meta"><span>${icon('calendar')}${dateLabel(s.date)}</span><span>${icon('users')}${members.length}人の探索者</span>${s.note ? `<span title="${esc(s.note)}">${esc(s.note.length > 24 ? s.note.slice(0,24) + '…' : s.note)}</span>` : ''}</div></div><span class="tag">${fmt(scenarioRollCount)} ROLLS</span>${iconBtn('edit-scenario', 'シナリオを編集', 'edit')}</section>
         ${combinedEdition(s.characters) === 'mixed' ? renderScenarioEditions() : ''}
         ${view === 'characters' ? renderCharacters() : `${characterSwitch()}${view === 'dashboard' ? renderDashboard(scopedSummary()) : renderHistoryPage()}`}
@@ -224,13 +225,17 @@ function renderStats(stat, edition) {
       <div class="stat-value"><strong>${fmt(stat.counts[result.key])}</strong><span>回</span></div>
       <div class="stat-rate">${pct(stat.counts[result.key], stat.total)}<small>%</small><span>出現率</span></div></div>`).join('')}</section>`;
 }
+function screenshotButton() {
+  return btn('save-screenshot', 'PNG保存', 'download', 'small',
+    `aria-label="スクリーンショットを保存" title="スクリーンショットをPNGで保存" ${capturing ? 'disabled' : ''}`);
+}
 function renderOverallSummary(edition) {
   const { stat, counts, scenarios, characters } = summarizeOverall(data, edition);
   return `<section class="page-heading overall-heading"><div><h1>全体集計</h1>
       <p>${fmt(scenarios.length)}シナリオ · ${fmt(characters.length)}人の探索者</p></div>
-    <div class="segmented overall-editions" role="group" aria-label="全体集計の版">
+    <div class="page-heading-actions"><div class="segmented overall-editions" role="group" aria-label="全体集計の版">
       ${['6th', '7th'].map(key => `<button type="button" class="${key === edition ? 'active' : ''}" data-action="overall-edition" data-edition="${key}" aria-pressed="${key === edition}">${editionLabel(key)} <span>${fmt(counts[key])}件</span></button>`).join('')}
-    </div></section>
+    </div>${screenshotButton()}</div></section>
     ${renderStats(stat, edition)}
     <div class="overall-chart">${renderChart(stat, edition)}</div>
     <div class="overall-breakdown">
@@ -241,8 +246,8 @@ function renderOverallSummary(edition) {
 function renderSummaryTable(title, label, groups) {
   const content = groups.length ? `<div class="table-wrap"><table aria-label="${title}">
     <thead><tr><th scope="col">${label}</th><th scope="col">記録数</th><th scope="col">成功率</th><th scope="col">平均出目</th></tr></thead>
-    <tbody>${groups.map(({ name, context, stat }) =>
-      `<tr><th scope="row">${esc(name)}${context ? `<div class="cell-sub">${esc(context)}</div>` : ''}</th>
+    <tbody>${groups.map(({ name, stat }) =>
+      `<tr><th scope="row">${esc(name)}</th>
         <td class="mono">${fmt(stat.total)}</td><td class="mono">${stat.total ? pct(stat.successes, stat.total) + '%' : '—'}</td>
         <td class="mono">${stat.average?.toFixed(1) ?? '—'}</td></tr>`
     ).join('')}</tbody></table></div>` : `<p class="overall-empty">この版の${label}はまだ登録されていません。</p>`;
@@ -834,6 +839,36 @@ function download(content, filename, type) {
   const url=URL.createObjectURL(new Blob([content],{type}));
   const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+async function saveScreenshot(button) {
+  if (capturing) return;
+  const panel = button.closest('main');
+  const label = view === 'summary' ? '全体集計' : 'ダッシュボード';
+  const edition = view === 'summary' ? activeOverallEdition() : scenarioEdition;
+  const name = `D100-${label}-${editionLabel(edition)}-${today()}.png`;
+  capturing = button.disabled = true;
+  toast('スクリーンショットを作成しています…');
+  try {
+    await import('./vendor/html2canvas-pro.min.js');
+    if (!panel.isConnected) throw new Error('画面が切り替わりました。');
+    const { width, height } = panel.getBoundingClientRect();
+    const canvas = await globalThis.html2canvas(panel, {
+      backgroundColor: getComputedStyle(document.body).backgroundColor,
+      scale: Math.min(2, 8192 / Math.max(width, height), Math.sqrt(12_000_000 / (width * height))),
+      ignoreElements: element => element === button || element.classList.contains('menu-toggle'),
+    });
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    canvas.width = canvas.height = 0;
+    if (!png) throw new Error('PNGを作成できませんでした。');
+    download(png, name, 'image/png');
+    toast('スクリーンショットを書き出しました');
+  } catch {
+    toast('スクリーンショットを保存できませんでした。もう一度お試しください。');
+  } finally {
+    capturing = false;
+    const activeButton = $('[data-action="save-screenshot"]');
+    if (activeButton) activeButton.disabled = false;
+  }
+}
 function exportJSON() { download(JSON.stringify({...data,exportedAt:new Date().toISOString()},null,2),`D100-backup-${today()}.json`,'application/json;charset=utf-8');toast('バックアップを書き出しました'); }
 function exportCSV() {
   const scenario = currentScenario();
@@ -874,6 +909,21 @@ function applyRollImport(imported, revision) {
   saveSelection(); closeModal(); render();
   toast(`ロールを ${fmt(imported.added)}件追加しました`);
 }
+const iacharaOption = '<option value="iachara" data-iachara>いあきゃらのURLから取り込む…</option>';
+const usesIachara = select => select.selectedOptions[0]?.hasAttribute('data-iachara');
+
+function populateImportCharacters(select, targetId, modes, preferred, fromSheet) {
+  const option = (c, source = '') => `<option value="${esc(c.id)}">${esc(c.name)} · ${editionLabel(editionOf(c))}${source ? ' · ' + esc(source) : ''}</option>`;
+  const local = data.scenarios.find(s => s.id === targetId)?.characters ?? [];
+  const others = data.scenarios.filter(s => s.id !== targetId).flatMap(s => s.characters.map(c => option(c, s.name)));
+  select.innerHTML = (local.length ? `<optgroup label="このシナリオの探索者">${local.map(c => option(c)).join('')}</optgroup>` : '')
+    + modes
+    + (others.length ? `<optgroup label="ほかのシナリオの探索者">${others.join('')}</optgroup>` : '');
+  const matching = [...select.options].find(item => fromSheet ? item.hasAttribute('data-iachara')
+    : item.value === preferred && !item.hasAttribute('data-iachara'));
+  if (matching) matching.selected = true;
+}
+
 function openExcelImport(previous = {}) {
   let workbook = previous.workbook;
   let file = previous.file;
@@ -924,7 +974,7 @@ function openExcelImport(previous = {}) {
     const worksheet = sheets.value;
     const url = fields.get('url')?.trim();
     const scenarioName = scenario.value ? data.scenarios.find(s => s.id === scenario.value)?.name : scenarioInput.value.trim();
-    const selectedCharacterId = usesIachara() ? '' : character.value;
+    const selectedCharacterId = usesIachara(character) ? '' : character.value;
     const selection = {
       scenarioId: scenario.value, scenarioName, characterId: selectedCharacterId, characterName: characterInput.value.trim(),
       edition: fields.get('edition'), date: fields.get('date'), origin: paste.trim() ? '貼り付け' : [file?.name, worksheet],
@@ -972,10 +1022,9 @@ function openExcelImport(previous = {}) {
     status.textContent = loading ? '読み込んでいます…' : usesPaste ? '貼り付けたセルを使います。'
       : workbook ? file.name : '.xlsxまたはCSVを選んでください。';
   };
-  const usesIachara = () => character.selectedOptions[0]?.hasAttribute('data-iachara') ?? false;
   const updateCharacter = () => {
     const manual = !character.value;
-    const fromSheet = usesIachara();
+    const fromSheet = Boolean(usesIachara(character));
     $('#excel-new-character', form).hidden = characterInput.disabled = edition.disabled = !manual;
     $('#excel-iachara-field', form).hidden = urlInput.disabled = !fromSheet;
     characterInput.required = manual;
@@ -985,16 +1034,11 @@ function openExcelImport(previous = {}) {
     const selected = data.scenarios.find(s => s.id === scenario.value);
     $('#excel-scenario-field', form).hidden = scenarioInput.disabled = Boolean(selected);
     scenarioInput.required = !selected;
-    character.innerHTML = (selected?.characters ?? []).map(c =>
-      `<option value="${esc(c.id)}">${esc(c.name)} · ${editionLabel(editionOf(c))}</option>`).join('')
-      + '<option value="">新しい探索者…</option><option value="iachara" data-iachara>いあきゃらのURLから取り込む…</option>';
-    const options = [...character.options];
-    const index = fromSheet ? options.length - 1 : options.findIndex(option => option.value === preferred && !option.hasAttribute('data-iachara'));
-    if (index >= 0) character.selectedIndex = index;
+    populateImportCharacters(character, scenario.value, '<option value="">新しい探索者…</option>' + iacharaOption, preferred, fromSheet);
     updateCharacter();
   };
   scenario.addEventListener('change', () => {
-    updateScenario(undefined, usesIachara());
+    updateScenario(undefined, usesIachara(character));
     date.value = data.scenarios.find(s => s.id === scenario.value)?.date || today();
   });
   character.addEventListener('change', updateCharacter);
@@ -1035,7 +1079,7 @@ function openExcelReview(previous, imported) {
       ${esc(selection.date)} · ${paste.trim() ? '貼り付けたセル' : esc([file.name, sheet !== file.name && sheet].filter(Boolean).join(' / '))}</p>
     <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件 · 除外 ${fmt(imported.skipped.length)}件</div>
     ${skipped ? `<p class="form-help">出目・技能名・目標値を確認できなかった行 ${esc(skipped)}${imported.skipped.length > 8 ? ' ほか' : ''}</p>` : ''}
-    ${imported.added && imported.newCharacter ? `<p class="form-help">${url ? 'いあきゃらのシートから探索者を登録します。'
+    ${imported.added && imported.newCharacter ? `<p class="form-help">${selection.characterId ? '登録済みの探索者を取り込み先のシナリオにコピーします。' : url ? 'いあきゃらのシートから探索者を登録します。'
       : '探索者を登録します。能力値・技能値はメモから分かる範囲で設定します。'}</p>` : ''}
     ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
       `<div class="rule-row">${badge(classifyRecord(roll), editionOf(roll))}<p>${esc(roll.checkName)} · 出目 ${dieLabel(roll.value)} / 目標値 ${roll.target}</p></div>`).join('')}</div>` : ''}
@@ -1072,8 +1116,9 @@ function openCCfoliaImport(previous = {}) {
     <div class="field" id="ccfolia-new-scenario" hidden><label for="ccfolia-scenario-name">新しいシナリオ名</label>
       <input class="control" id="ccfolia-scenario-name" name="scenarioName" maxlength="80" value="${esc(previous.selection?.scenarioName)}">
     </div>
-    <div class="field"><label for="ccfolia-url">対象のキャラクターシートURL</label>
-      <input class="control" id="ccfolia-url" name="url" type="url" placeholder="https://iachara.com/view/…" value="${esc(previous.url)}" autocomplete="url" required>
+    <div class="field"><label for="ccfolia-character">探索者</label><select id="ccfolia-character" name="character"></select></div>
+    <div class="field" id="ccfolia-url-field" hidden><label for="ccfolia-url">対象のキャラクターシートURL</label>
+      <input class="control" id="ccfolia-url" name="url" type="url" placeholder="https://iachara.com/view/…" value="${esc(previous.url)}" autocomplete="url" disabled>
       <p class="form-help">いあきゃらの閲覧用URLを入力してください。6版・7版を自動で判別します。</p>
     </div>
     <fieldset class="field ccfolia-tabs">
@@ -1097,6 +1142,7 @@ function openCCfoliaImport(previous = {}) {
       : String(fields.get('scenarioName')).trim();
     const selection = {
       scenarioId: fields.get('scenario'), scenarioName, tabs: fields.getAll('tab'),
+      characterId: usesIachara(character) ? '' : character.value,
       date: fields.get('date') ?? '', fileTitle: log.fileTitle,
     };
     if (!scenarioName || !speakers.size) {
@@ -1105,6 +1151,15 @@ function openCCfoliaImport(previous = {}) {
     }
     const selectedSpeakers = speakers;
     const saved = { log, files, selection, url: fields.get('url'), roomUrl: parseCCfoliaRoomUrl(roomUrl.value) };
+    if (selection.characterId) {
+      const registered = data.scenarios.flatMap(s => s.characters).find(c => c.id === selection.characterId);
+      if (!registered) {
+        showError(new Error('取り込み先の探索者を選び直してください。'));
+        return;
+      }
+      openCCfoliaReview(saved, registered, selectedSpeakers);
+      return;
+    }
     loading = true;
     input.disabled = submit.disabled = true;
     sheetStatus.textContent = 'シートを読み込んでいます…';
@@ -1128,6 +1183,8 @@ function openCCfoliaImport(previous = {}) {
   const roomLink = $('#ccfolia-room-link', form);
   const scenario = $('#ccfolia-scenario', form);
   const name = $('#ccfolia-scenario-name', form);
+  const character = $('#ccfolia-character', form);
+  const url = $('#ccfolia-url', form);
   const tabOptions = $('#ccfolia-tab-options', form);
   const selectAll = $('#ccfolia-select-all', form);
   const date = $('#ccfolia-date', form);
@@ -1140,6 +1197,15 @@ function openCCfoliaImport(previous = {}) {
     $('#ccfolia-new-scenario', form).hidden = name.disabled = !create;
     name.required = create;
     if (create && !name.value && log) name.value = log.fileTitle.slice(0, 80);
+  };
+  const updateCharacter = () => {
+    const fromSheet = Boolean(usesIachara(character));
+    $('#ccfolia-url-field', form).hidden = url.disabled = !fromSheet;
+    url.required = fromSheet;
+  };
+  const updateCharacters = (preferred, fromSheet) => {
+    populateImportCharacters(character, scenario.value, iacharaOption, preferred, fromSheet);
+    updateCharacter();
   };
   const updateTabSelection = () => {
     const controls = $$('input[name="tab"]', tabOptions);
@@ -1168,7 +1234,11 @@ function openCCfoliaImport(previous = {}) {
     for (const input of $$('input[name="tab"]', tabOptions)) input.checked = selectAll.checked;
     updateTabSelection();
   });
-  scenario.addEventListener('change', updateScenario);
+  scenario.addEventListener('change', () => {
+    updateScenario();
+    updateCharacters(undefined, usesIachara(character));
+  });
+  character.addEventListener('change', updateCharacter);
   const updateRoomLink = () => {
     const url = parseCCfoliaRoomUrl(roomUrl.value);
     if (url) roomLink.href = url;
@@ -1210,15 +1280,16 @@ function openCCfoliaImport(previous = {}) {
     loadFiles(input.files);
   });
   if (log) fileStatus.textContent = `${fileLabel()} · ${fmt(log.tabs.size)}タブ`;
+  updateCharacters(previous.selection?.characterId ?? (characterId === '*' ? undefined : characterId), Boolean(previous.url));
   updateTabs(previous.selection?.tabs);
 }
-function openCCfoliaReview(saved, sheet, speakers) {
+function openCCfoliaReview(saved, selectedCharacter, speakers) {
   const { selection } = saved;
   const names = [...speakers.keys()];
   let imported;
   let revision;
   openModal('ココフォリアの取り込みを確認', `
-    <p class="info-text">${esc(selection.scenarioName)} · ${esc(selection.tabs.join('、'))}<br>${esc(sheet.name)} · ${editionLabel(editionOf(sheet))}</p>
+    <p class="info-text">${esc(selection.scenarioName)} · ${esc(selection.tabs.join('、'))}<br>${esc(selectedCharacter.name)} · ${editionLabel(editionOf(selectedCharacter))}</p>
     <div class="field"><label for="ccfolia-speaker">ログの発言者名</label>
       <select id="ccfolia-speaker" name="speaker" required autofocus><option value="">発言者を選択</option>
         ${names.map(name => `<option value="${esc(name)}">${esc(name)} · ${fmt(speakers.get(name).length)}件</option>`).join('')}
@@ -1239,13 +1310,14 @@ function openCCfoliaReview(saved, sheet, speakers) {
     preview.replaceChildren();
     if (!speakers.has(speaker.value)) return;
     try {
+      const sheet = selection.characterId ? undefined : selectedCharacter;
       imported = prepareCCfoliaImport(data, { ...selection, speaker: speaker.value }, sheet, speakers.get(speaker.value), id);
       revision = renderedRevision;
       submit.disabled = !imported.added;
       preview.innerHTML = `
         <div class="notice">追加 ${fmt(imported.added)}件 · 重複 ${fmt(imported.duplicates)}件${imported.skipped ? ` · 判定に必要な情報がないため除外 ${fmt(imported.skipped)}件` : ''}</div>
-        ${imported.added && imported.newCharacter ? '<p class="form-help">キャラクターシートから探索者を登録します。</p>' : ''}
-        ${imported.sheetValues ? `<p class="form-help">${fmt(imported.sheetValues)}件はシートの現在値で判定します。</p>` : ''}
+        ${imported.added && imported.newCharacter ? `<p class="form-help">${selection.characterId ? '登録済みの探索者を取り込み先のシナリオにコピーします。' : 'キャラクターシートから探索者を登録します。'}</p>` : ''}
+        ${imported.sheetValues ? `<p class="form-help">${fmt(imported.sheetValues)}件は探索者の現在値で判定します。</p>` : ''}
         ${imported.added > imported.missingTime ? `<p class="form-help">${fmt(imported.added - imported.missingTime)}件はログの発言日時で記録します。</p>` : ''}
         ${imported.missingTime ? `<p class="form-help">日時のない${fmt(imported.missingTime)}件は ${esc(selection.date)} にログの順番で記録します。</p>` : ''}
         ${imported.preview.length ? `<div class="rule-list">${imported.preview.map(roll =>
@@ -1256,7 +1328,7 @@ function openCCfoliaReview(saved, sheet, speakers) {
     }
   };
   $('#ccfolia-back', form).addEventListener('click', () => openCCfoliaImport(saved));
-  speaker.value = matchCCfoliaSpeaker(names, sheet.name);
+  speaker.value = matchCCfoliaSpeaker(names, selectedCharacter.name);
   speaker.addEventListener('change', update);
   update();
 }
@@ -1384,6 +1456,7 @@ document.addEventListener('click',event=>{
     case 'import-excel':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}openExcelImport();break;
     case 'import-ccfolia':if(demoMode){toast('サンプル表示を終了してから読み込んでください');break;}openCCfoliaImport();break;
     case 'copy-character':copyCharacterModal();break;
+    case 'save-screenshot':saveScreenshot(target);break;
     case 'do-copy-character':{const c=data.scenarios.flatMap(s=>s.characters).find(c=>c.id===targetId);if(c){const copy={...clone(c),id:id()};currentScenario().characters.push(copy);characterId=copy.id;save();closeModal();render();toast(`${copy.name}をコピーしました`);}break;}
     case 'delete-scenario':{const s=currentScenario();const count=scopedRolls(data,s.id).length;confirmAction('シナリオを削除',`<p class="info-text">「${esc(s.name)}」と、${s.characters.length}人の探索者、${count}件の記録を削除します。</p><div class="notice">削除後は元に戻せません。必要なら先にバックアップを書き出してください。</div>`,'このシナリオを削除',()=>{data.scenarios=data.scenarios.filter(item=>item.id!==s.id);data.rolls=data.rolls.filter(r=>r.scenarioId!==s.id);if(!data.scenarios.length)data.scenarios=initialData().scenarios;scenarioId=data.scenarios[0].id;characterId='*';save();render();toast('シナリオを削除しました');});break;}
     case 'delete-character':{const s=currentScenario();const c=s.characters.find(c=>c.id===targetId);if(!c)break;confirmAction('探索者を削除',`<p class="info-text">「${esc(c.name)}」と、このシナリオでの${scopedRolls(data,s.id,c.id).length}件の記録を削除します。ほかのシナリオの探索者には影響しません。</p><div class="notice">削除後は元に戻せません。</div>`,'探索者と記録を削除',()=>{s.characters=s.characters.filter(c=>c.id!==targetId);data.rolls=data.rolls.filter(r=>r.characterId!==targetId);characterId=s.characters[0]?.id??'*';save();render();toast('探索者を削除しました');});break;}

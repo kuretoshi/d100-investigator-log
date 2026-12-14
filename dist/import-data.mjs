@@ -1,12 +1,18 @@
-import { editionOf } from './rules.mjs';
+import { editionOf, normalizeCharacterName } from './rules.mjs';
 
-export const normalizeCharacterName = name => name.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-
-export function findSheetCharacter(characters, sheet) {
+function findSheetCharacter(characters, sheet) {
   const matches = characters.filter(character =>
     editionOf(character) === editionOf(sheet) && normalizeCharacterName(character.name) === normalizeCharacterName(sheet.name));
   if (matches.length > 1) throw new Error('同名・同じ版の探索者が複数います。取り込み先の探索者を指定してください。');
   return matches[0];
+}
+
+export function findImportCharacter(scenarios, scenario, characterId, sheet) {
+  const local = scenario.characters.find(character => character.id === characterId);
+  if (local) return { character: local };
+  const template = characterId ? scenarios.flatMap(item => item.characters).find(character => character.id === characterId) : sheet;
+  if (characterId && !template) throw new Error('取り込み先の探索者を選び直してください。');
+  return { character: template && findSheetCharacter(scenario.characters, template), template };
 }
 
 export function copySheetCharacter(sheet, createId) {
