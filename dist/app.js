@@ -284,13 +284,14 @@ function renderRollPanel() {
   }
   const check = currentCheck();
   const edition = editionOf(char);
-  const luck = currentLuck(char);
+  const editAttributes = btn('edit-attributes', '能力値を編集', 'edit', 'small', `data-id="${esc(char.id)}"`);
   return `<section class="panel roll-panel"><div class="panel-head"><div class="panel-title">${icon('dice')}<h2>ロールを記録</h2></div><span class="panel-kicker">${esc(char.name)} / ${editionLabel(edition)}</span></div><form id="roll-form" class="roll-body">
-    <div class="current-values"><span>${luckLabel(edition)} <strong class="mono">${luck ?? '未設定'}</strong></span>
-      <div class="inline-actions">${edition === '7th' ? btn('edit-luck', luck === undefined ? '幸運を設定' : '幸運を編集', 'edit', 'small', `data-id="${esc(char.id)}"`) : ''}
-      ${btn('edit-attributes', '能力値を編集', 'edit', 'small', `data-id="${esc(char.id)}"`)}</div></div>
+    ${edition === '7th' ? `<div class="current-values"><span>${luckLabel(edition)} <strong class="mono">${char.luck ?? '未設定'}</strong></span>
+      <div class="inline-actions">${btn('edit-luck', char.luck === undefined ? '幸運を設定' : '幸運を編集', 'edit', 'small', `data-id="${esc(char.id)}"`)}
+      ${editAttributes}</div></div>` : ''}
     <div class="current-values"><span>現在SAN <strong class="mono">${char.sanity ?? '未設定'}</strong></span>
-      ${btn('edit-sanity', char.sanity === undefined ? 'SANを設定' : 'SANを編集', 'edit', 'small', `data-id="${esc(char.id)}"`)}</div>
+      <div class="inline-actions">${edition === '6th' ? editAttributes : ''}
+      ${btn('edit-sanity', char.sanity === undefined ? 'SANを設定' : 'SANを編集', 'edit', 'small', `data-id="${esc(char.id)}"`)}</div></div>
     ${renderCheckSearch(check, char.id)}
     ${edition === '6th' ? renderSixRollControls(check) : difficultyField('roll-difficulty', rollDifficulty)}
     <div class="thresholds" id="thresholds">${thresholdHTML(targetFor(check, edition), edition, rollDifficulty, check.kind)}</div>
