@@ -1,4 +1,4 @@
-import { ATTRIBUTES, EDITIONS, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultForEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
+import { ATTRIBUTES, EDITIONS, ROLL_SOURCES, SKILL_DEFAULTS, SIX_SKILL_DEFAULTS, editionOf, combinedEdition, resultForEdition, resultsForEdition, maxTarget, DIFFICULTIES, difficultyTarget, currentLuck, derivedChecks, filterChecks, normalizeSearchName, validPercentileScore, usesFixedThreshold, canPushRoll, isPushExcludedCheck, classify, classifyRecord, distribution, summarize, summarizeOverall, scopedRolls, validateBackup } from './rules.mjs';
 import { fetchIacharaCharacter } from './iachara.mjs';
 import { decodeRollCSV, exportRollCSV, prepareRollCSVImport } from './roll-csv.mjs';
 import { groupSelectedCCfoliaRolls, matchCCfoliaSpeaker, parseCCfoliaRoomUrl, prepareCCfoliaImport, readCCfoliaFiles } from './ccfolia.mjs';
@@ -93,6 +93,21 @@ function scenarioMembers() { return currentScenario().characters.filter(c => edi
 function scenarioLabel(scenario) {
   return scenario.characters.length ? `${scenario.name} · ${editionLabel(combinedEdition(scenario.characters))}` : scenario.name;
 }
+function scenariosByDate() {
+  return [...data.scenarios].reverse().sort((a, b) => b.date.localeCompare(a.date));
+}
+function scenarioButton(scenario, details = false) {
+  const active = scenario.id === scenarioId;
+  const edition = scenario.characters.length ? editionLabel(combinedEdition(scenario.characters)) : '';
+  const name = `<span>${esc(scenario.name)}${details ? `<small>${dateLabel(scenario.date)}${edition ? ' · ' + edition : ''}</small>` : ''}</span>`;
+  return `<button type="button" class="scenario-link${details ? ' scenario-picker-link' : ''}${active ? ' active' : ''}" data-action="scenario" data-id="${esc(scenario.id)}"${active ? ' aria-current="true"' : ''}${details ? '' : ` title="${esc(scenarioLabel(scenario))}"`}>${icon('folder')}${name}${details || !edition ? '' : `<small>${edition}</small>`}</button>`;
+}
+function renderRecentScenarios() {
+  const recent = scenariosByDate().slice(0, 6);
+  if (!recent.some(scenario => scenario.id === scenarioId)) recent[recent.length - 1] = currentScenario();
+  return `${recent.map(scenario => scenarioButton(scenario)).join('')}
+    ${btn('browse-scenarios', `すべてのシナリオ <small>${fmt(data.scenarios.length)}件</small>`, 'search', 'scenario-link')}`;
+}
 function targetFor(check, edition) {
   return edition === '6th' && check.kind === '能力値' ? check.value * attributeMultiplier : check.value;
 }
@@ -173,7 +188,7 @@ function render() {
         ${navButton('characters', '探索者', 'users', members.length)}
       </nav>
       <div class="side-heading"><span>シナリオ</span>${iconBtn('new-scenario', 'シナリオを追加', 'plus', '', true)}</div>
-      <div class="scenario-list">${data.scenarios.map(item => `<button class="scenario-link ${item.id === scenarioId ? 'active' : ''}" data-action="scenario" data-id="${esc(item.id)}" title="${esc(scenarioLabel(item))}" ${item.id === scenarioId ? 'aria-current="true"' : ''}>${icon('folder')}<span>${esc(item.name)}</span>${item.characters.length ? `<small>${editionLabel(combinedEdition(item.characters))}</small>` : ''}</button>`).join('')}</div>
+      <div class="scenario-list">${renderRecentScenarios()}</div>
       <div class="sidebar-bottom">
         <a class="nav-btn guide-nav-link" href="./guide.html" title="使い方と判定ルール">${icon('info')}<span>使い方・判定ルール</span></a>
         <button class="nav-btn" data-action="backup" title="データの管理">${icon('storage')}<span>データの管理</span></button>
@@ -183,7 +198,7 @@ function render() {
     <main class="main">
       <header class="topbar">
         <div class="breadcrumb">${iconBtn('menu', 'メニューを開く', 'menu', '', false).replace('class="icon-btn ', 'class="icon-btn menu-toggle ')}<span class="mobile-brand">D100</span><span class="desktop-crumb">出目帳</span><span class="slash">/</span><strong>${summaryView ? '全体集計' : esc(s.name)}</strong>
-        ${summaryView ? '' : `<select class="scenario-mobile-select" id="scenario-select" aria-label="シナリオを切り替える">${data.scenarios.map(item => `<option value="${esc(item.id)}" ${item.id === scenarioId ? 'selected' : ''}>${esc(scenarioLabel(item))}</option>`).join('')}</select>`}</div>
+        <button type="button" class="scenario-mobile-button" data-action="browse-scenarios" aria-label="シナリオを切り替える" title="シナリオを探す"><span>${summaryView ? 'シナリオ' : esc(s.name)}</span>${icon('search')}</button></div>
         <div class="topbar-right"><span class="today mono">${dateLabel(today())}</span><span class="edition">CoC ${editionLabel(edition)}</span></div>
       </header>
       ${demoMode ? `<div class="demo-banner"><span>サンプルの記録を表示しています。あなたのデータは変更されません。</span>${btn('exit-demo', '自分の出目帳に戻る', '', 'small')}</div>` : ''}
@@ -566,6 +581,31 @@ function openModal(title, body, footer = '', submit) {
 function closeModal() { $('#modal').close(); modalCallback = null; }
 function showError(error) { $('#form-error').textContent = error.message || String(error); $('#form-error').classList.add('visible'); $('#form-error').scrollIntoView({ block:'nearest' }); }
 function formFooter(label = '保存する') { return `${btn('close-modal','キャンセル')}<button type="submit" class="button primary">${icon('check')}${label}</button>`; }
+function openScenarioPicker() {
+  const scenarios = scenariosByDate();
+  const entries = scenarios.map(scenario => ({ scenario, name: normalizeSearchName(scenario.name) }));
+  openModal('シナリオを探す', `
+    <div class="search scenario-picker-search">${icon('search')}<input id="scenario-search" class="control" type="search" aria-label="シナリオ名で検索" placeholder="シナリオ名で検索" autocomplete="off" autofocus></div>
+    <p class="form-help" id="scenario-search-status" role="status"></p>
+    <div class="scenario-picker-results" id="scenario-matches"></div>`);
+  const search = $('#scenario-search');
+  const results = $('#scenario-matches');
+  const status = $('#scenario-search-status');
+  const update = () => {
+    const query = normalizeSearchName(search.value).trim();
+    const matches = entries.filter(item => item.name.includes(query));
+    results.innerHTML = matches.map(({ scenario }) => scenarioButton(scenario, true)).join('');
+    results.scrollTop = 0;
+    status.textContent = matches.length ? `${fmt(matches.length)}件 · セッション日が新しい順` : '一致するシナリオがありません。';
+  };
+  search.addEventListener('input', update);
+  search.addEventListener('keydown', event => {
+    if (event.isComposing || event.key !== 'ArrowDown') return;
+    const first = $('button', results);
+    if (first) { event.preventDefault(); first.focus(); }
+  });
+  update();
+}
 function scenarioForm(edit = false) {
   const s = edit ? currentScenario() : { name:'', note:'', date:today() };
   const others = data.scenarios.flatMap(item => item.characters.map(c => ({ scenario:item, character:c })));
@@ -1550,7 +1590,8 @@ document.addEventListener('click',event=>{
   switch(action){
     case 'view': view=target.dataset.view;page=0;render();break;
     case 'view-history':view='history';page=0;render();break;
-    case 'scenario':changeScenario(targetId);break;
+    case 'browse-scenarios':openScenarioPicker();break;
+    case 'scenario':if(target.closest('#modal'))closeModal();changeScenario(targetId);break;
     case 'scenario-edition': {
       if (scenarioEdition === target.dataset.edition) break;
       scenarioEdition = target.dataset.edition;
@@ -1617,7 +1658,6 @@ document.addEventListener('change',event=>{
   const el=event.target;
   if (el.id === 'screenshot-scope') screenshotScope = el.value;
   if (el.id === 'character-edition') changeCharacterEdition(el);
-  if(el.id==='scenario-select')changeScenario(el.value);
   if(el.id==='quick-character'&&el.value){characterId=el.value;checkId = ''; rollDifficulty = 'regular';saveSelection();render();}
   if (['six-mode', 'attribute-multiplier', 'roll-difficulty'].includes(el.id)) {
     if (el.id === 'roll-difficulty') rollDifficulty = el.value;

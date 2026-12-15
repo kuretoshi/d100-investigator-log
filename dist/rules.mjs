@@ -78,13 +78,13 @@ export function derivedChecks(character) {
   }
   return checks;
 }
-function normalizeCheckName(text) {
+export function normalizeSearchName(text) {
   return text.normalize('NFKC').toLowerCase()
     .replace(/[ァ-ヶ]/g, char => String.fromCharCode(char.charCodeAt(0) - 0x60));
 }
 export function filterChecks(checks, query) {
-  const term = normalizeCheckName(query).trim();
-  return checks.filter(check => normalizeCheckName(check.name).includes(term)
+  const term = normalizeSearchName(query).trim();
+  return checks.filter(check => normalizeSearchName(check.name).includes(term)
     || (check.kind === 'sanity' && 'san'.includes(term)));
 }
 export function maxTarget(edition) {
